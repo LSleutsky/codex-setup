@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Installs this repo into a throwaway HOME and checks every piece: the config merge and its rerun, what Codex renders
+# into the model's prompt, the command rules, and each hook against Codex-shaped input. Touches nothing outside that HOME.
+set -u
+
+repo_dir=$(cd "$(dirname "$0")" && pwd)
+scratch=$(mktemp -d "$HOME/.codex-setup-verify.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+export HOME="$scratch/home"
+unset CODEX_HOME
+export TMPDIR="$scratch/tmp"
+mkdir -p "$HOME/.codex" "$TMPDIR"
+codex_home="$HOME/.codex"
+failures=0
+
+check() {
+  if [ "$2" = "$3" ]; then
+    printf 'PASS  %s\n' "$1"
+  else
+    printf 'FAIL  %s: expected %s, got %s\n' "$1" "$3" "$2"
+    failures=$((failures + 1))
+  fi
+}
+has() { grep -qF -- "$2" "$1" && echo yes || echo no; }
+
+# 1. Install over a config that holds machine-local keys and the sandbox keys that override default_permissions.
+cat >"$codex_home/config.toml" <<'EOF'
+model = "kept-model"
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+writable_roots = ["/somewhere"]
+
+[projects."/work/app"]
+trust_level = "trusted"
+
+[permissions.setup.workspace_roots]
+"/work/shared" = true
+EOF
+bash "$repo_dir/install.sh" >"$scratch/install1.log" 2>&1
+check "install exits 0" "$?" "0"
+cp "$codex_home/config.toml" "$scratch/config1.toml"
+bash "$repo_dir/install.sh" >"$scratch/install2.log" 2>&1
+check "reinstall exits 0" "$?" "0"
+check "reinstall leaves config.toml identical" "$(cmp -s "$scratch/config1.toml" "$codex_home/config.toml" && echo same)" "same"
+check "config keeps model" "$(has "$codex_home/config.toml" 'model = "kept-model"')" "yes"
+check "config keeps [projects]" "$(has "$codex_home/config.toml" '[projects."/work/app"]')" "yes"
+check "config keeps workspace_roots" "$(has "$codex_home/config.toml" '"/work/shared" = true')" "yes"
+check "config drops sandbox_mode" "$(has "$codex_home/config.toml" 'sandbox_mode')" "no"
+check "config drops [sandbox_workspace_write]" "$(has "$codex_home/config.toml" '[sandbox_workspace_write]')" "no"
+check "codex accepts config.toml" "$(CODEX_HOME="$codex_home" codex features list >/dev/null 2>&1 && echo ok)" "ok"
+check "hooks.json parses" "$(jq -e .hooks "$codex_home/hooks.json" >/dev/null && echo ok)" "ok"
+check "hook scripts are executable" "$(find "$codex_home/hooks" -name '*.sh' ! -perm -u+x | wc -l | tr -d ' ')" "0"
+check "every hook command exists" "$(jq -r '.. | .command? // empty' "$codex_home/hooks.json" | cut -d' ' -f1 | sed "s#^~#$HOME#" | while read -r c; do [ -x "$c" ] || echo "$c"; done | wc -l | tr -d ' ')" "0"
+check "agents installed" "$(ls "$codex_home/agents" | wc -l | tr -d ' ')" "$(ls "$repo_dir/agents" | wc -l | tr -d ' ')"
+check "skills installed" "$(ls "$HOME/.agents/skills" | wc -l | tr -d ' ')" "$(ls "$repo_dir/skills" | wc -l | tr -d ' ')"
+check "every skill is manual only" "$(grep -L 'allow_implicit_invocation: false' "$HOME"/.agents/skills/*/agents/openai.yaml | wc -l | tr -d ' ')" "0"
+check "AGENTS.md lists every rule file" "$(grep -c '^- `.*/code-rules/.*\.md`: ' "$codex_home/AGENTS.md")" "$(ls "$repo_dir/code-rules" | wc -l | tr -d ' ')"
+check "nothing installed points into ~/.claude" "$(grep -rlE '\.claude/|CLAUDE_' "$codex_home/AGENTS.md" "$codex_home/agents" "$codex_home/hooks" "$HOME/.agents/skills" | wc -l | tr -d ' ')" "0"
+
+# 2. What Codex puts in front of the model, rendered offline in a React repo.
+repo="$scratch/app"
+mkdir -p "$repo/src"
+git -C "$repo" init -q
+printf '{"dependencies":{"react":"19.0.0"}}\n' >"$repo/package.json"
+(cd "$repo" && CODEX_HOME="$codex_home" codex debug prompt-input hi >"$scratch/prompt.json" 2>/dev/null)
+check "codex renders the prompt" "$?" "0"
+jq -r '.. | strings' "$scratch/prompt.json" >"$scratch/prompt.txt"
+check "prompt holds AGENTS.md" "$(has "$scratch/prompt.txt" 'The deliverable is the smallest change')" "yes"
+check "prompt holds the rule index" "$(has "$scratch/prompt.txt" '## Rule files')" "yes"
+check "prompt holds the read denials" "$(has "$scratch/prompt.txt" 'denies reading these paths')" "yes"
+check "prompt makes context writable" "$(has "$scratch/prompt.txt" "$codex_home/context")" "yes"
+# Manual-only skills stay out of the prompt's skill list by design; `$name` still invokes them.
+check "prompt leaves manual skills out" "$(has "$scratch/prompt.txt" "$HOME/.agents/skills/ac/SKILL.md")" "no"
+
+# 3. Command rules.
+rule() { codex execpolicy check --rules "$codex_home/rules/setup.rules" -- "$@" | jq -r '.decision // "none"'; }
+check "rule: git add" "$(rule git add .)" "forbidden"
+check "rule: git commit" "$(rule git commit -m x)" "forbidden"
+check "rule: git push" "$(rule git push origin main)" "forbidden"
+check "rule: git stash" "$(rule git stash)" "forbidden"
+check "rule: gh pr merge" "$(rule gh pr merge 1)" "forbidden"
+check "rule: npm install" "$(rule npm install react)" "prompt"
+check "rule: rm -rf" "$(rule rm -rf dist)" "prompt"
+check "rule: git reset" "$(rule git reset --hard)" "prompt"
+check "rule: git checkout --" "$(rule git checkout -- a.ts)" "prompt"
+check "rule: git status" "$(rule git status)" "none"
+
+# 4. Hooks, fed the input Codex sends.
+hooks="$codex_home/hooks"
+event() { jq -cn --arg e "$1" --arg cwd "$repo" --arg extra "$2" '{session_id:"v",turn_id:"u",cwd:$cwd,hook_event_name:$e,model:"m",permission_mode:"default",transcript_path:null} + ($extra | fromjson)'; }
+bash_guard() { event PreToolUse "$(jq -cn --arg c "$1" --arg a "${2:-}" '{tool_name:"Bash",tool_input:{command:$c}} + (if $a == "" then {} else {agent_type:$a} end)')" | "$hooks/bash-guard.sh" 2>/dev/null; echo $?; }
+check "bash-guard: cat .env" "$(bash_guard 'cat .env')" "2"
+check "bash-guard: cat .env.local" "$(bash_guard 'cat apps/web/.env.local')" "2"
+check "bash-guard: cat .env.example" "$(bash_guard 'cat .env.example')" "0"
+check "bash-guard: process.env in code" "$(bash_guard 'grep -r process.env src')" "0"
+check "bash-guard: ssh key" "$(bash_guard 'cat ~/.ssh/id_ed25519')" "2"
+check "bash-guard: git -C . commit" "$(bash_guard 'git -C . commit -m x')" "2"
+check "bash-guard: wrapped git push" "$(bash_guard 'bash -c "git push"')" "2"
+check "bash-guard: git pull" "$(bash_guard 'git pull')" "2"
+check "bash-guard: git status" "$(bash_guard 'git status --short')" "0"
+check "bash-guard: write to a lockfile" "$(bash_guard 'echo x > package-lock.json')" "2"
+check "bash-guard: find -delete" "$(bash_guard 'find . -name x -delete')" "2"
+check "bash-guard: reviewer writes" "$(bash_guard 'echo x > a.txt' reviewer)" "2"
+check "bash-guard: reviewer reads" "$(bash_guard 'git diff HEAD' reviewer)" "0"
+
+write_guard() { event PreToolUse "$(jq -cn --arg c "$(printf '*** Begin Patch\n*** %s: %s\n+x\n*** End Patch\n' "$1" "$2")" '{tool_name:"apply_patch",tool_input:{command:$c}}')" | "$hooks/write-guard.sh" 2>"$scratch/write.err"; echo $?; }
+check "write-guard: .env" "$(write_guard 'Update File' .env)" "2"
+check "write-guard: .env.example" "$(write_guard 'Update File' .env.example)" "0"
+check "write-guard: first .tsx patch gets the rules" "$(write_guard 'Add File' src/App.tsx)" "2"
+check "write-guard: rules text delivered" "$(has "$scratch/write.err" '# React')" "yes"
+check "write-guard: second .tsx patch" "$(write_guard 'Update File' src/App.tsx)" "0"
+check "write-guard: installed hook" "$(write_guard 'Update File' "$hooks/bash-guard.sh")" "2"
+check "write-guard: context file" "$(write_guard 'Add File' "$codex_home/context/app.md")" "0"
+check "write-guard: migration unasked" "$(write_guard 'Add File' db/migrations/1.sql)" "2"
+
+# 5. A turn: prompt snapshot, an over-budget edit, the stop check, a clean second stop.
+git -C "$repo" add -A
+git -C "$repo" -c user.name=v -c user.email=v@v -c commit.gpgsign=false commit -qm init
+event UserPromptSubmit '{"prompt":"add a migration for users"}' | "$hooks/turn-start.sh" >"$scratch/turn.out"
+check "turn-start prints the reminder" "$(has "$scratch/turn.out" 'smallest diff')" "yes"
+check "write-guard: migration asked for" "$(write_guard 'Add File' db/migrations/1.sql)" "0"
+seq 1 200 | sed 's/^/export const v/; s/$/ = 1/' >"$repo/src/big.ts"
+event PostToolUse "$(jq -cn --arg c "$(printf '*** Begin Patch\n*** Add File: src/big.ts\n+x\n*** End Patch\n')" '{tool_name:"apply_patch",tool_input:{command:$c},tool_response:"ok"}')" | "$hooks/post-edit-check.sh" --record-only
+event Stop '{"stop_hook_active":false,"last_assistant_message":"done"}' | "$hooks/stop-check.sh" 2>"$scratch/stop.err"
+check "stop-check blocks an over-budget turn" "$?" "2"
+check "stop-check names the budget" "$(has "$scratch/stop.err" 'The budget is 150 added lines')" "yes"
+event Stop '{"stop_hook_active":true,"last_assistant_message":"done"}' | "$hooks/stop-check.sh" 2>/dev/null
+check "stop-check lets the justified turn end" "$?" "0"
+(cd "$repo" && "$hooks/stack-rules.sh") >"$scratch/stacks.out"
+mkdir -p "$codex_home/context"
+printf 'app context line\n' >"$codex_home/context/app.md"
+(cd "$repo" && "$hooks/session-context.sh") >"$scratch/context.out"
+check "session-context injects the repo's context file" "$(has "$scratch/context.out" 'app context line')" "yes"
+check "stack-rules stays quiet for plain React" "$(wc -c <"$scratch/stacks.out" | tr -d ' ')" "0"
+event SessionEnd '{"reason":"other"}' | "$hooks/session-end.sh"
+check "session-end clears temp files" "$(ls "$TMPDIR" | grep -c -- '-v$')" "0"
+
+printf '\n%s failed\n' "$failures"
+[ "$failures" -eq 0 ]

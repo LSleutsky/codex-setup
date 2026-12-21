@@ -1,0 +1,43 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "~/.codex/hooks/session-context.sh", "timeout": 5, "additionalContextLimit": 0 },
+          { "type": "command", "command": "~/.codex/hooks/stack-rules.sh", "timeout": 5, "additionalContextLimit": 0 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "~/.codex/hooks/turn-start.sh", "timeout": 5 }]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^apply_patch$",
+        "hooks": [{ "type": "command", "command": "~/.codex/hooks/write-guard.sh", "timeout": 5 }]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [{ "type": "command", "command": "~/.codex/hooks/bash-guard.sh", "timeout": 5 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^apply_patch$",
+        "hooks": [{ "type": "command", "command": "~/.codex/hooks/post-edit-check.sh --record-only", "timeout": 120 }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "~/.codex/hooks/stop-check.sh", "timeout": 180 }]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [{ "type": "command", "command": "~/.codex/hooks/session-end.sh", "timeout": 3 }]
+      }
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+# Command rules, installed as ~/.codex/rules/setup.rules. hooks/bash-guard.sh also blocks the forbidden git commands
+# behind global options or a wrapper, which a prefix cannot match.
+
+# Staging, stashing, committing, and pushing are the user's.
+prefix_rule(
+    pattern = ["git", ["add", "stage", "rm", "mv", "stash", "commit", "push"]],
+    decision = "forbidden",
+    justification = "Staging, stashing, committing, and pushing are the user's. Reply with the commit message and stop.",
+)
+prefix_rule(
+    pattern = ["gh", "pr", "merge"],
+    decision = "forbidden",
+    justification = "Merging is the user's.",
+)
+
+# Dependency changes and publishing ask first.
+prefix_rule(pattern = ["npm", ["install", "i", "uninstall", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
+prefix_rule(pattern = ["pnpm", ["add", "install", "remove", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
+prefix_rule(pattern = ["yarn", ["add", "install", "remove", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
+prefix_rule(pattern = ["vp", ["install", "i", "add", "remove", "rm", "un", "uninstall", "update", "up", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
+prefix_rule(pattern = ["pip", "install"], decision = "prompt", justification = "Changes dependencies.")
+prefix_rule(pattern = ["uv", "add"], decision = "prompt", justification = "Changes dependencies.")
+prefix_rule(pattern = ["cargo", "add"], decision = "prompt", justification = "Changes dependencies.")
+prefix_rule(pattern = ["go", "get"], decision = "prompt", justification = "Changes dependencies.")
+
+# Destructive commands ask first.
+prefix_rule(pattern = ["rm", ["-r", "-rf", "-fr", "-R", "-Rf", "-fR", "--recursive"]], decision = "prompt", justification = "Deletes a directory tree.")
+prefix_rule(pattern = ["git", ["reset", "clean", "restore", "rebase"]], decision = "prompt", justification = "Discards or rewrites work.")
+prefix_rule(pattern = ["git", "checkout", ["--", "."]], decision = "prompt", justification = "Discards uncommitted changes.")
+prefix_rule(pattern = ["git", "branch", "-D"], decision = "prompt", justification = "Deletes a branch.")
+prefix_rule(pattern = ["git", "tag", "-d"], decision = "prompt", justification = "Deletes a tag.")

@@ -1,0 +1,91 @@
+# Codex setup
+
+The Codex port of the Claude Code setup: the same working agreement, rule files, framework rules, skills, agents, hooks, and permissions, installed globally.
+
+## Install on any machine
+
+Requires Codex, `jq`, `git`, and bash.
+
+```bash
+git clone <this repo> ~/.local/share/codex-setup
+bash ~/.local/share/codex-setup/install.sh
+```
+
+Then start `codex`, run `/hooks`, and trust the hooks. Codex runs a hook only after you trust its exact definition, so do this again whenever an install changes `hooks.json`. Rerun the installer after every pull or edit. `bash verify.sh` installs into a throwaway HOME and checks every piece; it touches nothing else.
+
+## What the installer does
+
+Writes to `~/.codex` and `~/.agents/skills`.
+
+- Replaces `AGENTS.md`, `hooks/`, `code-rules/`, `stacks/`, `hooks.json`, `rules/setup.rules`, and every skill and agent that exists in this repo. A skill or agent deleted here is deleted there on the next run.
+- In `config.toml`, replaces `approval_policy`, `default_permissions`, `[history]`, `[permissions.setup]`, `[permissions.setup.filesystem]`, and `[permissions.setup.filesystem.":workspace_roots"]`. It removes `sandbox_mode` and `[sandbox_workspace_write]`, since Codex does not combine them with `default_permissions`. Codex checks the merged file before anything is written; a file it rejects stops the run with nothing changed.
+- Never touches `context/`, `worklogs/`, `docs/`, other skills and agents, `rules/default.rules` (where Codex saves "always allow" approvals), auth, sessions, or any other `config.toml` key.
+- Backs up what it replaces to `~/.codex-setup-backups/`, keeping the last 5.
+
+## What loads when
+
+- `AGENTS.md`: every session. The working agreement, plus a generated index of the rule files and their globs.
+- `code-rules/*.md`: on the first patch this session to a file their `paths` globs match. `hooks/write-guard.sh` refuses that patch once with the rule text, and Codex rewrites the patch under the rule. Codex has no path-scoped instructions, so the hook does what Claude's `paths` frontmatter does.
+- `stacks/*.md`: at session start, chosen from `package.json` dependencies, every workspace in a monorepo.
+- `~/.codex/context/<repo>.md`: at session start, written by `$map` and `$note`.
+- Skills: only when you type `$<name>`. Every skill is `allow_implicit_invocation: false`.
+- Agents: when a skill or you name one. `explorer`, `runner`, `researcher`, `reviewer`, `architect`, `docwriter`, `pr-writer`.
+
+## Hooks
+
+- **Session start:** inject the repo's context file and its framework rules.
+- **Each prompt:** snapshot the repo, record whether the prompt asks for a migration, and add the smallest-diff reminder.
+- **Before a patch** (`write-guard.sh`):
+  - Blocks env files, lockfiles, `.git/`, and the installed setup.
+  - Blocks a migration unless this turn's prompt asks for one.
+  - Blocks any patch from a read-only agent.
+  - Delivers the rule files as described above.
+- **Before a shell command** (`bash-guard.sh`):
+  - Blocks any use of env and credential files.
+  - Blocks staging, stashing, committing, merging, pulling, and pushing, in any form.
+  - Blocks shell writes to lockfiles, migrations, `.git/`, and Codex config.
+  - Blocks `find -delete` and `git checkout <ref> -- <path>`.
+  - Blocks shell writes by the read-only agents.
+- **After a patch:** record the files it touched.
+- **Turn end** (`stop-check.sh`): lint, format, and typecheck everything the turn changed, by patch or shell. Holds the turn to 150 added lines, 8 files, and fewer than 3 new files. Scans added lines for non-ASCII, empty catches, debug output, suppressions, `any`, focused or skipped tests, narrating comments, commented-out code, new `TODO`, `FIXME`, or `XXX`, Tailwind classes removed in v4, and removed assertions. A failure blocks the stop and comes back as the next prompt, at most twice a turn.
+- **Session end:** delete the per-session temp files.
+
+## Permissions
+
+- `approval_policy = "on-request"` with the `setup` permissions profile.
+  - Writes go to the workspace and to `context/`, `worklogs/`, and `docs/`. Codex asks before anything else.
+  - Reads of env files, keys, and credential files are denied. Example env files stay readable.
+- To let Codex write another folder on this machine (a sibling repo, a handoff folder), add `"<path>" = true` under `[permissions.setup.workspace_roots]` in `~/.codex/config.toml`. The installer keeps it.
+- `rules/setup.rules`:
+  - `forbidden`: `git add`, `stage`, `rm`, `mv`, `stash`, `commit`, `push`, and `gh pr merge`.
+  - `prompt`: dependency installs and publishes, `rm -r`, `git reset`, `clean`, `restore`, `rebase`, `git checkout --` and `.`, `git branch -D`, and `git tag -d`.
+
+## Different from the Claude setup, because Codex differs
+
+- A PreToolUse hook can only deny. Codex 0.179 rejects `permissionDecision` `ask` and `allow`. So:
+  - A migration is allowed when the prompt asks for one, not through a prompt.
+  - An edit to the installed setup is refused. Change it here and reinstall.
+  - Writes outside the workspace are asked by Codex's own sandbox.
+- Codex has no allow list that keeps the sandbox: a `prefix_rule` with `allow` runs the command outside the sandbox. Claude's allow list (lint, test, `git status`, and the like) is not ported. Those commands run sandboxed without asking.
+- Agents cannot have a tool list. Read-only agents are enforced by the two guards through the hook input's `agent_type`.
+- Agents set `model_reasoning_effort` and use Codex's default model. Claude model names do not exist in Codex.
+- Skills cannot run commands before the model sees them, so each one starts with the command to run. The text after `$<name>` is its input.
+- The status line, plugins, `skillOverrides`, `cleanupPeriodDays`, and attribution are not ported.
+- Prompt history is off (`[history] persistence = "none"`), matching `CLAUDE_CODE_SKIP_PROMPT_HISTORY`.
+
+## Do this when
+
+| When | Do |
+|---|---|
+| First session in a repo | `$map`, or `$map <facts Codex cannot see>` |
+| Learned something durable | `$note <fact>` |
+| Starting a ticket | `$ac ABC-123 ticket: <paste criteria>` |
+| Before a PR | `$review`, then `$pr` |
+| A bug, no ticket | `$debug <symptom, trace, file>` |
+| Day ends mid-plan | `$continue <path>`; next session `$ac <paste the document>` |
+| Ticket needs a change in another repo | `$handoff`, then `$ac <paste>` in that repo |
+| Greenfield | `$design <what you want>` |
+| A module absorbed several tickets | `$audit [path]` |
+| Design doc is due | `$design-doc` |
+| End of session | `$log` or `$log <focus>` |
+| A new JavaScript or TypeScript convention | Add it under `## Conventions` in `code-rules/javascript.md`, reinstall |
