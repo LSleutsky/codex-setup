@@ -40,7 +40,19 @@ merged_config=$(
     /^[[:space:]]*\[/ { in_tables = 1; header = $0; gsub(/[[:space:]]/, "", header); skip = index(owned_tables, " " header " ") > 0 }
     !in_tables && NF && $0 !~ owned_root { print }
     in_tables && !skip { print }'
-  printf '%s\n' "$repo_config" | sed -n '/^[[:space:]]*\[/,$p'
+  # Codex's Linux sandbox cannot mount over a symlink, so a denied home path that is a link is denied at its target.
+  printf '%s\n' "$repo_config" | sed -n '/^[[:space:]]*\[/,$p' | while IFS= read -r line; do
+    case "$line" in
+      '"~/'*'" = "deny"')
+        path="${line#\"~/}"
+        path="$HOME/${path%\" = \"deny\"}"
+        if [ -L "$path" ]; then
+          line="\"$(readlink -f "$path")\" = \"deny\""
+        fi
+        ;;
+    esac
+    printf '%s\n' "$line"
+  done
 )
 check_home=$(mktemp -d "$HOME/.codex-setup-check.XXXXXX")
 trap 'rm -rf "$check_home"' EXIT
