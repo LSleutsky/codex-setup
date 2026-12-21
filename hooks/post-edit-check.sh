@@ -4,6 +4,7 @@
 # Language is chosen by extension; each tool runs only if the file's repo has it, so a repo without the tool is silently untouched.
 # Tools are found in the nearest node_modules/.bin from the file up to its repo root, so monorepo packages and other repos work.
 # The first formatter found wins (oxfmt, vp, biome, prettier); every linter found runs (oxlint or else vp, eslint, else biome).
+# Rust files are only formatted, with rustfmt; clippy needs the whole crate, so stop-check.sh runs it once per workspace.
 # Exit 2 shows stderr to Codex so it fixes the errors itself.
 # Records every edited path so stop-check.sh knows what to measure.
 # stop-check.sh runs this script itself for files a shell command changed, so lint has one implementation.
@@ -30,11 +31,33 @@ fi
 file_path=$(jq -r '.tool_input.file_path // empty' <<<"$input")
 [ -n "$file_path" ] || exit 0
 case "${file_path##*.}" in
-  ts | tsx | mts | cts | js | jsx | mjs | cjs) ;;
+  ts | tsx | mts | cts | js | jsx | mjs | cjs) family="js" ;;
+  rs) family="rust" ;;
   *) exit 0 ;;
 esac
 
 repo_root=$(git -C "$(dirname "$file_path")" rev-parse --show-toplevel 2>/dev/null || printf '/')
+
+if [ "$family" = "rust" ]; then
+  command -v rustfmt >/dev/null 2>&1 || exit 0
+  # The edition comes from the nearest Cargo.toml that sets one, so a member inheriting the workspace edition finds the root's.
+  edition=""
+  dir=$(dirname "$file_path")
+  while [ -z "$edition" ]; do
+    [ -f "$dir/Cargo.toml" ] && edition=$(sed -nE 's/^edition[[:space:]]*=[[:space:]]*"([0-9]+)".*/\1/p' "$dir/Cargo.toml" | head -n 1)
+    if [ "$dir" = "$repo_root" ] || [ "$dir" = "/" ]; then
+      break
+    fi
+    dir=$(dirname "$dir")
+  done
+  edition_flag=()
+  [ -n "$edition" ] && edition_flag=(--edition "$edition")
+  # Given a path, rustfmt also rewrites every child module the file declares; through stdin it formats only this file.
+  if formatted=$(cd "$(dirname "$file_path")" && rustfmt ${edition_flag[@]+"${edition_flag[@]}"} <"$file_path" 2>/dev/null); then
+    printf '%s\n' "$formatted" >"$file_path"
+  fi
+  exit 0
+fi
 
 # Prints the nearest executable node_modules/.bin/<tool> from the file up to the repo root. Empty when none.
 find_tool() {

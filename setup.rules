@@ -20,7 +20,7 @@ prefix_rule(pattern = ["yarn", ["add", "install", "remove", "publish"]], decisio
 prefix_rule(pattern = ["vp", ["install", "i", "add", "remove", "rm", "un", "uninstall", "update", "up", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["pip", "install"], decision = "prompt", justification = "Changes dependencies.")
 prefix_rule(pattern = ["uv", "add"], decision = "prompt", justification = "Changes dependencies.")
-prefix_rule(pattern = ["cargo", "add"], decision = "prompt", justification = "Changes dependencies.")
+prefix_rule(pattern = ["cargo", ["add", "remove", "install", "update", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["go", "get"], decision = "prompt", justification = "Changes dependencies.")
 
 # Destructive commands ask first.

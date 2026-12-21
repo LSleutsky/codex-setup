@@ -26,7 +26,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 
 - `AGENTS.md`: every session. The working agreement, plus a generated index of the rule files and their globs.
 - `code-rules/*.md`: on the first patch this session to a file their `paths` globs match. `hooks/write-guard.sh` refuses that patch once with the rule text, and Codex rewrites the patch under the rule. Codex has no path-scoped instructions, so the hook does what Claude's `paths` frontmatter does.
-- `stacks/*.md`: at session start, chosen from `package.json` dependencies, every workspace in a monorepo.
+- `stacks/*.md`: at session start, chosen from `package.json` and `Cargo.toml` dependencies, every workspace in a monorepo.
 - `~/.codex/context/<repo>.md`: at session start, written by `$map` and `$note`.
 - Skills: only when you type `$<name>`. Every skill is `allow_implicit_invocation: false`.
 - Agents: when a skill or you name one. `explorer`, `runner`, `researcher`, `reviewer`, `architect`, `docwriter`, `pr-writer`.
@@ -47,7 +47,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
   - Blocks `find -delete` and `git checkout <ref> -- <path>`.
   - Blocks shell writes by the read-only agents.
 - **After a patch:** record the files it touched.
-- **Turn end** (`stop-check.sh`): lint, format, and typecheck everything the turn changed, by patch or shell. Holds the turn to 150 added lines, 8 files, and fewer than 3 new files. Scans added lines for non-ASCII, empty catches, debug output, suppressions, `any`, focused or skipped tests, narrating comments, commented-out code, new `TODO`, `FIXME`, or `XXX`, Tailwind classes removed in v4, and removed assertions. A failure blocks the stop and comes back as the next prompt, at most twice a turn.
+- **Turn end** (`stop-check.sh`): lint, format, and typecheck everything the turn changed, by patch or shell (rustfmt and clippy for Rust). Holds the turn to 150 added lines, 8 files, and fewer than 3 new files. Scans added lines for non-ASCII, empty catches, debug output, suppressions, `any`, focused or skipped tests, narrating comments, commented-out code, new `TODO`, `FIXME`, or `XXX`, `todo!` or `unimplemented!`, Tailwind classes removed in v4, and removed assertions. A failure blocks the stop and comes back as the next prompt, at most twice a turn.
 - **Session end:** delete the per-session temp files.
 
 ## Permissions

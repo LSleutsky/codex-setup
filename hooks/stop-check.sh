@@ -3,6 +3,7 @@
 # Changed files are every apply_patch path recorded by post-edit-check.sh, plus every file in the launch repo whose uncommitted
 # state differs from the snapshot turn-start.sh took at the prompt, so shell edits count too.
 # Lint and format run through post-edit-check.sh for each changed JS/TS file. Typecheck runs once per repo: a `typecheck` script in the launch directory wins, then one at the repo root, else tsc per nearest tsconfig.json.
+# Rust files are formatted the same way, then clippy runs once per Cargo workspace.
 # Budget: more than 150 lines added, more than 8 files touched, or 3 or more new files, blocks the stop once with an order to delete or justify every addition. Removed lines and lockfiles never count; a binary file and a file only moved add no lines.
 # Blocking the stop is what makes the deletion pass happen.
 # Slop scan: the lines this turn's files add compared with HEAD are checked for what the rules forbid and, in a turn over budget, for new structure to justify; it also blocks once per turn.
@@ -112,9 +113,9 @@ fi
 failed=0
 message=""
 
-# Lint and format, through the same script the PostToolUse hook runs, for every changed JS/TS file.
+# Lint and format, through the same script the PostToolUse hook runs, for every changed JS/TS and Rust file.
 while IFS=$'\t' read -r _ _ path; do
-  case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs) ;; *) continue ;; esac
+  case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs | rs) ;; *) continue ;; esac
   [ -f "$path" ] || continue
   lint_output=$(jq -cn --arg f "$path" --arg s "$session_id" '{tool_input: {file_path: $f}, session_id: $s}' | "$hooks_dir/post-edit-check.sh" 2>&1 >/dev/null)
   if [ $? -ne 0 ]; then
@@ -210,6 +211,29 @@ while IFS= read -r root; do
   fi
 done < <(printf '%s' "$located" | cut -f1 | sort -u)
 
+# Clippy once per Cargo workspace with a changed Rust file. An error anywhere blocks; a warning blocks only in a file this turn changed,
+# so warnings already in untouched files never hold the turn. Short-format diagnostics start with the path relative to the workspace root.
+rust_paths=$(printf '%s\n' "$changes" | awk -F'\t' '$3 ~ /\.rs$/ { print $3 }')
+if [ -n "$rust_paths" ] && command -v cargo >/dev/null 2>&1; then
+  while IFS= read -r manifest; do
+    root=$(dirname "$manifest")
+    output=$(cd "$root" && cargo clippy --workspace --all-targets --message-format short --quiet 2>&1)
+    clippy_status=$?
+    if [ "$clippy_status" -eq 0 ]; then
+      output=$(printf '%s\n' "$rust_paths" | while IFS= read -r path; do
+        case "$path" in "$root"/*) printf '%s\n' "$output" | awk -v prefix="${path#"$root"/}:" 'index($0, prefix) == 1' ;; esac
+      done)
+    fi
+    if [ "$clippy_status" -ne 0 ] || [ -n "$output" ]; then
+      failed=1
+      message="${message}Clippy failed in $root (first 60 lines below). Fix every error, and every warning in a file you changed, before finishing:"$'\n'
+      message="${message}$(printf '%s' "$output" | head -n 60)"$'\n'
+    fi
+  done < <(printf '%s\n' "$rust_paths" | while IFS= read -r path; do
+    [ -f "$path" ] && (cd "$(dirname "$path")" && cargo locate-project --workspace --message-format plain 2>/dev/null)
+  done | sort -u)
+fi
+
 # The budget blocks once per turn, at the first stop that is over it. Lockfiles change only through the package manager and never count.
 over_budget=0
 if [ ! -f "$budget_fired" ]; then
@@ -240,6 +264,8 @@ if [ ! -f "$slop_fired" ]; then
     file_diff=$(diff_lines "$path" "$new")
     added=$(printf '%s\n' "$file_diff" | sed -n 's/^+//p')
     js_only=""
+    rust_only=""
+    case "${path##*.}" in rs) rust_only='|dbg!\(|#!?\[allow\(|(todo|unimplemented)!\(|#\[ignore\]' ;; esac
     case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs) js_only='|console\.(log|debug)\(|(as|:) any([^A-Za-z0-9_]|$)|(describe|it|test)\.(only|skip)\(' ;; esac
     # Tailwind utilities removed in v4 and already deprecated in v3, so they are wrong at either version.
     tailwind_only=""
@@ -247,19 +273,23 @@ if [ ! -f "$slop_fired" ]; then
     code_only=""
     case "${path##*.}" in md | mdx | txt) ;; *) code_only='|^[[:space:]]*(//|#)[[:space:]]*(const|let|var|return|import|export|function|def|fn|if|for|await|class)([^A-Za-z0-9_].*)?([;{][[:space:]]*$| = )|(TODO|FIXME|XXX)([^A-Za-z]|$)' ;; esac
     hits=$(
-      printf '%s\n' "$added" | LC_ALL=C grep -E "[^ -~$(printf '\t')]|catch *(\([^)]*\))? *\{ *\}|(eslint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)${js_only}${tailwind_only}${code_only}"
+      printf '%s\n' "$added" | LC_ALL=C grep -E "[^ -~$(printf '\t')]|catch *(\([^)]*\))? *\{ *\}|(eslint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)${js_only}${rust_only}${tailwind_only}${code_only}"
       printf '%s\n' "$added" | grep -iE '^[[:space:]]*(//|#|/?\*)[[:space:]]*(added|updated|changed|fixed|removed|moved|previously|no longer|now (uses|returns|handles|calls))([^a-z]|$)'
     )
     [ -n "$hits" ] && forbidden="${forbidden}$(printf '%s\n' "$hits" | awk '!seen[$0]++' | cut -c1-120 | sed "s|^|$path: |")"$'\n'
-    removed_assertions=$(printf '%s\n' "$file_diff" | grep -cE '^-.*(expect\(|assert)')
-    added_assertions=$(printf '%s\n' "$file_diff" | grep -cE '^\+.*(expect\(|assert)')
+    removed_assertions=$(printf '%s\n' "$file_diff" | grep -cE '^-(.*[^.])?expect\(|^-.*assert')
+    added_assertions=$(printf '%s\n' "$file_diff" | grep -cE '^\+(.*[^.])?expect\(|^\+.*assert')
     if [ "$removed_assertions" -gt "$added_assertions" ]; then
       forbidden="${forbidden}${path}: $((removed_assertions - added_assertions)) more assertions removed than added"$'\n'
     fi
     # New structure is only listed in a turn over budget; a small turn with one new export is left to the reviewer.
     [ "$over_budget" -eq 1 ] || continue
-    case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs) ;; *) continue ;; esac
-    declarations=$(printf '%s\n' "$added" | grep -E '^[[:space:]]*(export[[:space:]]+)?(default[[:space:]]+)?(abstract[[:space:]]+)?(class|interface|enum|type[[:space:]]+[A-Za-z_]+.*=)|^[[:space:]]*export[[:space:]]+(default[[:space:]]+)?(async[[:space:]]+)?(function|const)|try[[:space:]]*\{')
+    case "${path##*.}" in
+      ts | tsx | mts | cts | js | jsx | mjs | cjs) declaration_pattern='^[[:space:]]*(export[[:space:]]+)?(default[[:space:]]+)?(abstract[[:space:]]+)?(class|interface|enum|type[[:space:]]+[A-Za-z_]+.*=)|^[[:space:]]*export[[:space:]]+(default[[:space:]]+)?(async[[:space:]]+)?(function|const)|try[[:space:]]*\{' ;;
+      rs) declaration_pattern='^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?((struct|enum|trait|type|mod)[[:space:]]|impl[[:space:]<])|^[[:space:]]*pub(\([^)]*\))?[[:space:]]+([a-z]+[[:space:]]+)*fn[[:space:]]' ;;
+      *) continue ;;
+    esac
+    declarations=$(printf '%s\n' "$added" | grep -E "$declaration_pattern")
     [ -n "$declarations" ] && structure="${structure}$(printf '%s\n' "$declarations" | cut -c1-120 | sed "s|^|$path: |")"$'\n'
   done <<<"$changes"
   if [ -n "$forbidden" ] || [ -n "$structure" ]; then
@@ -267,7 +297,7 @@ if [ ! -f "$slop_fired" ]; then
     failed=1
   fi
   if [ -n "$forbidden" ]; then
-    message="${message}These changes break the rules: non-ASCII, an empty catch, debug output, a suppressed lint or type error, \`any\`, a focused or skipped test, a comment narrating the change, commented-out code, a new TODO, FIXME, or XXX, a Tailwind class removed in v4, or a removed assertion. Fix each one; keep one only if it is required, and say why in one line:"$'\n'"$(printf '%s' "$forbidden" | head -n 40)"$'\n'
+    message="${message}These changes break the rules: non-ASCII, an empty catch, debug output, a suppressed lint or type error, \`any\`, a focused or skipped test, a comment narrating the change, commented-out code, a new TODO, FIXME, or XXX, an unfinished \`todo!\` or \`unimplemented!\`, a Tailwind class removed in v4, or a removed assertion. Fix each one; keep one only if it is required, and say why in one line:"$'\n'"$(printf '%s' "$forbidden" | head -n 40)"$'\n'
   fi
   if [ -n "$structure" ]; then
     message="${message}This turn added new structure. Inline or delete each one the task works without; the simplest code that works wins. Each one you keep gets one line in your reply naming the requirement that needs it:"$'\n'"$(printf '%s' "$structure" | head -n 40)"$'\n'
