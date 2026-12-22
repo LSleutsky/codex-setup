@@ -118,7 +118,7 @@ for linter in "${linters[@]}"; do
   fi
   lint_status=$?
   if [ "$lint_status" -ne 0 ]; then
-    printf 'Lint failed for %s. Fix these before continuing:\n%s\n' "$file_path" "$lint_output" | head -n 60 >&2
+    printf 'Lint failed for %s. Fix the errors on lines you changed. Leave errors that were already there and report them in one line:\n%s\n' "$file_path" "$lint_output" | head -n 60 >&2
     exit 2
   fi
 done
