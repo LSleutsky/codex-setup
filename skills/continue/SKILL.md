@@ -77,7 +77,7 @@ Later pull requests: <one line each, as the plan lists them, or none>
 Rules:
 - Every path is checked to exist before it is written. Every claim about state matches the git facts above.
 - No code blocks except a contract (request, response, type) the next session codes against.
-- Anything undecided becomes a stated default under Decisions, never an open question.
+- Anything undecided becomes a stated default under Decisions, never an open question. The exception is an unconfirmed schema, API shape, or contract: it goes under `Waiting on other repos` as `UNCONFIRMED: <what>`, and no next action depends on it.
 - A fact the template asks for that this conversation and git cannot supply is asked of the user now, once, before writing; never guessed, never left blank.
 - Under 150 lines, not counting the text the template marks verbatim. ASCII only.
 - With a path: write the file, then reply with its path and the `Next action` line, nothing else.
