@@ -17,6 +17,10 @@ The repo's existing way wins; these apply where it has none. They assume React 1
 - `ref` is a prop, no new `forwardRef`. `<Context value>`, not `<Context.Provider>`. Ref callbacks return their cleanup.
 - Web forms: `<form action={fn}>` with `useActionState`; `useFormStatus` in a child; `useOptimistic` set inside the action. Expected errors return as state; unexpected ones throw.
 - State lives at the lowest level that needs it. A prop copied into state only to ignore later updates is named `initialX` or `defaultX`.
+- State computed from its previous value uses the updater form, `setItems((current) => ...)`. An expensive initial value is passed as a function, `useState(() => build())`.
+- Code that renders on the server never keeps request or user data in a module-level variable: concurrent requests share it.
+- Never define a component inside another component: it remounts and loses state on every render.
+- `&&` in JSX takes a boolean on its left, never a number: `count > 0 &&`, because `0` renders.
 - Never `dangerouslySetInnerHTML` or `innerHTML` with input the repo's sanitizer did not clean. An `href` or `src` built from input is checked to be `http`, `https`, or relative.
 
 ## Performance

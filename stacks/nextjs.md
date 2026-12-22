@@ -4,6 +4,10 @@ The repo's existing way of doing each of these wins; these apply where it has no
 
 - Server Components by default. `"use client"` goes on the file that defines the interactive component, never on a large part of the tree. A client component receives server data as props; it fetches only data that did not exist at render time, through the repo's query library.
 - Data is fetched where it is rendered, in Server Components or route handlers. No client-side fetching of data that was available at render time.
+- Independent fetches never wait on each other: start them together with `Promise.all`, or move each into its own sibling async component. An `await` in a parent delays every child's fetch.
+- A non-`fetch` read (database, session) that several Server Components need in one request is wrapped in React `cache()` and takes primitive arguments, because an inline object always misses.
+- A client component's props carry only the fields it uses, never a whole record: every prop is serialized into the page.
+- Logging, analytics, and notifications that the response does not depend on run in `after()`.
 - Mutations are Server Actions or route handlers. Every one validates its input on the server with the validator the repo already uses, and checks authorization itself, because an action is reachable by a direct POST. The client is never trusted.
 - `fetch` is not cached by default. Caching is the `use cache` directive under `cacheComponents: true`: every `use cache` scope sets `cacheLife` explicitly and `cacheTag` for what invalidates it. `revalidateTag(tag, profile)`, never the one-argument form; `updateTag` inside a Server Action when the change must show immediately. Tag-based revalidation over path-based. The plan says whether a route is static or dynamic and why.
 - Add `loading.tsx` or `error.tsx` only when the task needs them. Suspense boundaries sit around the uncached or runtime data access, not the whole page. `error.tsx` is a client component; its `retry` (`reset` where the installed Next.js has no `retry`) is what the retry button calls.
