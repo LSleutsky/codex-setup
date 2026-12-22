@@ -25,7 +25,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 ## What loads when
 
 - `AGENTS.md`: every session. The working agreement.
-- `code-rules/*.md`: on the first patch this session to a file their `paths` globs match. `hooks/write-guard.sh` refuses that patch once with the rule text, and Codex rewrites the patch under the rule. Codex has no path-scoped instructions, so the hook does what Claude's `paths` frontmatter does.
+- `code-rules/*.md`: on the first patch this session, and the first after a compaction, to a file their `paths` globs match. `hooks/write-guard.sh` refuses that patch once with the rule text, and Codex rewrites the patch under the rule. Codex has no path-scoped instructions, so the hook does what Claude's `paths` frontmatter does.
 - `stacks/*.md`: at session start, chosen from `package.json` and `Cargo.toml` dependencies, every workspace in a monorepo.
 - `~/.codex/context/<repo>.md`: at session start, written by `$map` and `$note`.
 - Skills: only when you type `$<name>`. Every skill is `allow_implicit_invocation: false`.
@@ -82,7 +82,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 | Starting a ticket | `$ac ABC-123 ticket: <paste criteria>` |
 | Before a PR | `$review`, then `$pr` |
 | A bug, no ticket | `$debug <symptom, trace, file>` |
-| Day ends mid-plan | `$continue <path>`; next session `$ac <paste the document>` |
+| Day ends mid-plan, or a phase is committed and context is past 50% | `$continue <path>`; next session `$ac <paste the document>` |
 | Ticket needs a change in another repo | `$handoff`, then `$ac <paste>` in that repo |
 | Greenfield | `$design <what you want>` |
 | A module absorbed several tickets | `$audit [path]` |
