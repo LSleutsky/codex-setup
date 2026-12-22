@@ -83,6 +83,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 | Before a PR | `$review`, then `$pr` |
 | A bug, no ticket | `$debug <symptom, trace, file>` |
 | Day ends mid-plan, or a phase is committed and context is past 50% | `$continue <path>`; next session `$ac <paste the document>` |
+| Mid-phase and over about 75% | `/compact` keep the approved plan, current phase status, decisions, and failing checks |
 | Ticket needs a change in another repo | `$handoff`, then `$ac <paste>` in that repo |
 | Greenfield | `$design <what you want>` |
 | A module absorbed several tickets | `$audit [path]` |
