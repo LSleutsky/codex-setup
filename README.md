@@ -24,7 +24,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 
 ## What loads when
 
-- `AGENTS.md`: every session. The working agreement, plus a generated index of the rule files and their globs.
+- `AGENTS.md`: every session. The working agreement.
 - `code-rules/*.md`: on the first patch this session to a file their `paths` globs match. `hooks/write-guard.sh` refuses that patch once with the rule text, and Codex rewrites the patch under the rule. Codex has no path-scoped instructions, so the hook does what Claude's `paths` frontmatter does.
 - `stacks/*.md`: at session start, chosen from `package.json` and `Cargo.toml` dependencies, every workspace in a monorepo.
 - `~/.codex/context/<repo>.md`: at session start, written by `$map` and `$note`.
@@ -34,7 +34,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 ## Hooks
 
 - **Session start:** inject the repo's context file and its framework rules.
-- **Each prompt:** snapshot the repo, record whether the prompt asks for a migration, and add the smallest-diff reminder.
+- **Each prompt:** snapshot the repo and record whether the prompt asks for a migration.
 - **Before a patch** (`write-guard.sh`):
   - Blocks env files, lockfiles, `.git/`, and the installed setup.
   - Blocks a migration unless this turn's prompt asks for one.

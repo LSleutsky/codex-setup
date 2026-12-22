@@ -7,14 +7,12 @@ paths:
 
 The repo's existing way of doing each of these wins; these apply where it has none.
 
-- Types are the source of truth for data contracts.
-- Never widen a type to bypass an error. Fix the data flow instead of reaching for `any`, a type assertion, or a non-null `!`. Assertions and `!` are erased, never checked; `!` only where the value is provably present on that line.
-- If a suppression is unavoidable, `@ts-expect-error` with the reason on the same line. Never `@ts-ignore`.
-- Data from outside the process (responses, params, storage, `JSON.parse`) is `unknown` until the repo's validator parses it. Infer the type from that schema; never declare the same shape twice. With no validator in the repo, a type guard at the boundary; a schema library enters only through the plan.
-- Narrow with type guards and discriminated unions, never with assertions. A `switch` over a union is exhaustive: `default` assigns the value to `never`.
-- `satisfies` checks a literal against a type without widening it: config objects, lookup tables, route maps.
-- Index access can be `undefined` under `noUncheckedIndexedAccess`; handle it at the access, not with `!`.
-- No `enum`; a union of string literals or an `as const` object replaces it. When the repo sets `erasableSyntaxOnly`, also no `namespace` with runtime code and no constructor parameter properties. NestJS repos keep their `private readonly` constructor injection.
+- Never bypass an error with `any`, a type assertion, or `!`; fix the data flow. `!` only where the value is provably present on that line. An unavoidable suppression is `@ts-expect-error` with the reason on the same line.
+- Data from outside the process (responses, params, storage, `JSON.parse`) is `unknown` until the repo's validator parses it, and its type is inferred from that schema, never declared twice. With no validator, a type guard at the boundary; a schema library enters only through the plan.
+- Narrow with type guards and discriminated unions. A `switch` over a union is exhaustive: `default` assigns the value to `never`.
+- `satisfies` checks config objects, lookup tables, and route maps without widening them.
+- Handle a possibly `undefined` index access where it happens.
+- No `enum`; use a union of string literals or an `as const` object. Under `erasableSyntaxOnly`, also no runtime `namespace` or constructor parameter properties. NestJS repos keep their `private readonly` constructor injection.
 - Declare `interface` and `type` directly after the imports, before any other logic.
 - Never lower `strict`, add `ignoreDeprecations`, or widen `include` to make a build pass. Path mapping uses `paths`, not `baseUrl`.
 

@@ -55,7 +55,6 @@ check "every hook command exists" "$(jq -r '.. | .command? // empty' "$codex_hom
 check "agents installed" "$(ls "$codex_home/agents" | wc -l | tr -d ' ')" "$(ls "$repo_dir/agents" | wc -l | tr -d ' ')"
 check "skills installed" "$(ls "$HOME/.agents/skills" | wc -l | tr -d ' ')" "$(ls "$repo_dir/skills" | wc -l | tr -d ' ')"
 check "every skill is manual only" "$(grep -L 'allow_implicit_invocation: false' "$HOME"/.agents/skills/*/agents/openai.yaml | wc -l | tr -d ' ')" "0"
-check "AGENTS.md lists every rule file" "$(grep -c '^- `.*/code-rules/.*\.md`: ' "$codex_home/AGENTS.md")" "$(ls "$repo_dir/code-rules" | wc -l | tr -d ' ')"
 check "nothing installed points into ~/.claude" "$(grep -rlE '\.claude/|CLAUDE_' "$codex_home/AGENTS.md" "$codex_home/agents" "$codex_home/hooks" "$HOME/.agents/skills" | wc -l | tr -d ' ')" "0"
 
 # 2. What Codex puts in front of the model, rendered offline in a React repo.
@@ -67,7 +66,6 @@ printf '{"dependencies":{"react":"19.0.0"}}\n' >"$repo/package.json"
 check "codex renders the prompt" "$?" "0"
 jq -r '.. | strings' "$scratch/prompt.json" >"$scratch/prompt.txt"
 check "prompt holds AGENTS.md" "$(has "$scratch/prompt.txt" 'The deliverable is the smallest change')" "yes"
-check "prompt holds the rule index" "$(has "$scratch/prompt.txt" '## Rule files')" "yes"
 check "prompt holds the read denials" "$(has "$scratch/prompt.txt" 'denies reading these paths')" "yes"
 check "prompt makes context writable" "$(has "$scratch/prompt.txt" "$codex_home/context")" "yes"
 # Manual-only skills stay out of the prompt's skill list by design; `$name` still invokes them.
@@ -118,7 +116,7 @@ check "write-guard: migration unasked" "$(write_guard 'Add File' db/migrations/1
 git -C "$repo" add -A
 git -C "$repo" -c user.name=v -c user.email=v@v -c commit.gpgsign=false commit -qm init
 event UserPromptSubmit '{"prompt":"add a migration for users"}' | "$hooks/turn-start.sh" >"$scratch/turn.out"
-check "turn-start prints the reminder" "$(has "$scratch/turn.out" 'smallest diff')" "yes"
+check "turn-start prints nothing" "$(wc -c <"$scratch/turn.out" | tr -d ' ')" "0"
 check "write-guard: migration asked for" "$(write_guard 'Add File' db/migrations/1.sql)" "0"
 seq 1 200 | sed 's/^/export const v/; s/$/ = 1/' >"$repo/src/big.ts"
 event PostToolUse "$(jq -cn --arg c "$(printf '*** Begin Patch\n*** Add File: src/big.ts\n+x\n*** End Patch\n')" '{tool_name:"apply_patch",tool_input:{command:$c},tool_response:"ok"}')" | "$hooks/post-edit-check.sh" --record-only

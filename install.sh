@@ -2,7 +2,7 @@
 # Builds ~/.codex and ~/.agents/skills from this repo. Run after cloning, and again after any change here.
 #
 # Owned by this repo, replaced every run:
-#   1. AGENTS.md (this repo's, plus an index of code-rules/), hooks/, code-rules/, stacks/, hooks.json, rules/setup.rules
+#   1. AGENTS.md, hooks/, code-rules/, stacks/, hooks.json, rules/setup.rules
 #   2. ~/.agents/skills/<name> and agents/<name>.toml for every name in this repo
 #   3. In config.toml: approval_policy, default_permissions, [history], [permissions.setup],
 #      [permissions.setup.filesystem] and [permissions.setup.filesystem.":workspace_roots"]. sandbox_mode and
@@ -93,16 +93,7 @@ chmod +x "$target"/hooks/*.sh
 cp "$repo_dir/setup.rules" "$target/rules/setup.rules"
 cp "$repo_dir/hooks.json" "$target/hooks.json"
 
-# Codex has no path-scoped instructions, so AGENTS.md lists each rule file with its globs; write-guard.sh enforces them.
 cp "$repo_dir/AGENTS.md" "$target/AGENTS.md"
-{
-  printf '\n## Rule files\n\n'
-  printf 'Each rule file applies to the files its globs match. Read the ones that cover a file before planning a change to it; the first patch to such a file is refused once with the rule text.\n\n'
-  for rule in "$repo_dir"/code-rules/*.md; do
-    globs=$(awk 'NR == 1 && /^---$/ { inside = 1; next } inside && /^---$/ { exit } inside' "$rule" | sed -nE 's/^[[:space:]]*-[[:space:]]*"(.*)"[[:space:]]*$/`\1`/p' | paste -sd ' ' -)
-    printf -- '- `%s/code-rules/%s`: %s\n' "$target" "$(basename "$rule")" "$globs"
-  done
-} >>"$target/AGENTS.md"
 
 : >"$manifest.tmp"
 for skill_dir in "$repo_dir"/skills/*/; do

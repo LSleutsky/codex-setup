@@ -263,6 +263,13 @@ if [ ! -f "$slop_fired" ]; then
     case "$path" in *package-lock.json | *pnpm-lock.yaml | *yarn.lock | *bun.lock | *bun.lockb | *Cargo.lock | *go.sum | *uv.lock | *poetry.lock) continue ;; esac
     file_diff=$(diff_lines "$path" "$new")
     added=$(printf '%s\n' "$file_diff" | sed -n 's/^+//p')
+    # Prose names the forbidden patterns without using them, so it is checked for non-ASCII only.
+    case "${path##*.}" in md | mdx | txt)
+      hits=$(printf '%s\n' "$added" | LC_ALL=C grep -E "[^ -~$(printf '\t')]")
+      [ -n "$hits" ] && forbidden="${forbidden}$(printf '%s\n' "$hits" | awk '!seen[$0]++' | cut -c1-120 | sed "s|^|$path: |")"$'\n'
+      continue
+      ;;
+    esac
     js_only=""
     rust_only=""
     case "${path##*.}" in rs) rust_only='|dbg!\(|#!?\[allow\(|(todo|unimplemented)!\(|#\[ignore\]' ;; esac
@@ -270,8 +277,7 @@ if [ ! -f "$slop_fired" ]; then
     # Tailwind utilities removed in v4 and already deprecated in v3, so they are wrong at either version.
     tailwind_only=""
     case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs | html | vue | svelte | astro | css | scss) tailwind_only='|(^|[^A-Za-z0-9_-])((bg|text|border|divide|ring|placeholder)-opacity-[0-9[(]|flex-(shrink|grow)(-[0-9[(]|[[:space:]"'"'"'`!]|$)|overflow-ellipsis|decoration-(slice|clone))' ;; esac
-    code_only=""
-    case "${path##*.}" in md | mdx | txt) ;; *) code_only='|^[[:space:]]*(//|#)[[:space:]]*(const|let|var|return|import|export|function|def|fn|if|for|await|class)([^A-Za-z0-9_].*)?([;{][[:space:]]*$| = )|(TODO|FIXME|XXX)([^A-Za-z]|$)' ;; esac
+    code_only='|^[[:space:]]*(//|#)[[:space:]]*(const|let|var|return|import|export|function|def|fn|if|for|await|class)([^A-Za-z0-9_].*)?([;{][[:space:]]*$| = )|(TODO|FIXME|XXX)([^A-Za-z]|$)'
     hits=$(
       printf '%s\n' "$added" | LC_ALL=C grep -E "[^ -~$(printf '\t')]|catch *(\([^)]*\))? *\{ *\}|(eslint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)${js_only}${rust_only}${tailwind_only}${code_only}"
       printf '%s\n' "$added" | grep -iE '^[[:space:]]*(//|#|/?\*)[[:space:]]*(added|updated|changed|fixed|removed|moved|previously|no longer|now (uses|returns|handles|calls))([^a-z]|$)'
