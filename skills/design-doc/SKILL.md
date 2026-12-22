@@ -21,7 +21,7 @@ printf '%s:\n' 'Commits'; git log --oneline "$(~/.codex/hooks/base-ref.sh)"..HEA
 
 ## Task
 
-Spawn the `docwriter` agent with exactly this instruction, filled from the context above and nothing else from this session:
+Spawn the `docwriter` agent with `fork_turns` set to `"none"` and exactly this instruction, filled from the context above and nothing else from this session:
 
 ```text
 Maintain the technical design document at <doc path>.
