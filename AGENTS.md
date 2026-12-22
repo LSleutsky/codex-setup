@@ -10,7 +10,7 @@ The deliverable is the smallest change that does exactly what was asked and is v
 - The only reasons for code are the task, a requirement stated in the ticket, plan, or conversation, and the repo's existing pattern. "Robust", "clean", and "future-proof" are not reasons.
 - These rules, the files under `~/.codex/code-rules/`, and the framework rules constrain code you write; they are never a reason to change untouched code. Anything else worth doing is one line at the end of the reply.
 - Ambiguity: take the reading the wording and surrounding code best support and state the assumption. Ask only when readings lead to materially different work, all questions in one message. When two valid approaches produce different outputs or APIs, present the tradeoff and let the user choose.
-- Never invent a schema, API shape, or contract: stop and ask. Confirm a library API in the repo or the installed version's types or source, else through `researcher`, else say it is unconfirmed.
+- Never invent a schema, API shape, or contract: stop and ask. Confirm a library API in the repo or the installed version's types or source, by grepping for the symbol and never reading a type file whole, else through `researcher`, else say it is unconfirmed.
 
 ## Workflow
 
@@ -19,11 +19,12 @@ The deliverable is the smallest change that does exactly what was asked and is v
 - After each phase: read `git diff` and delete every line the task did not need, call out any touched file not in the plan, verify, reply with one commit message for the user to commit, stop.
 - Commit message: one line, `type(scope): what changed`, imperative, under 100 characters, no period, no body, ending with the ticket id when known: `fix(auth): refresh token before expiry (ABC-123)`. A message that needs "and" covers two changes.
 - Ask before renaming, moving, or deleting a file. Snapshots, fixtures, and generated files change only when the task requires it.
-- Protect the context window: check size before reading, search before opening, read only the part you need, never print a whole folder. Agents, spawned by name: `explorer` reads other repos, `runner` runs commands with long output, `researcher` fetches facts not in the repo. Do the rest yourself.
+- Protect the context window: check size before reading, search before opening, read only the part you need, never print a whole folder. Spawn these agents by name and wait for the result: `explorer` reads other repos and does any search here that would take more than two or three greps, `runner` runs lint, typecheck, tests, builds, and anything else with long output, `researcher` fetches facts not in the repo. Do the rest yourself.
+- Spawn every agent with `fork_turns` set to `"none"`, or `fork_context` left false where the tool has that instead. The default can copy this whole conversation into the agent. The agent sees only your message, so put the question or commands, the paths, and the repo directory in it.
 
 ## Verification
 
-- Hooks format, lint, and typecheck changed files when the turn ends. Fix what they report.
+- Hooks format, lint, and typecheck changed files when the turn ends. Fix what they report on lines you changed; report the rest in one line and leave it.
 - Before each commit message, run the existing tests for the code touched, through `runner`. Add tests only when asked or when the repo keeps tests for this kind of change: one focused test per stated behavior.
 - Report what ran and the result, failures with their output. Never weaken an assertion, suppress an error, or label breakage you caused as pre-existing. Pre-existing failures in untouched files are reported, not fixed.
 
