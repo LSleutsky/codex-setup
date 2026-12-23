@@ -33,7 +33,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 
 ## Hooks
 
-- **Session start:** inject the repo's context file and its framework rules.
+- **Session start:** inject the repo's context file and its framework rules. After a compaction, also inject the real git state and the instruction to ask about missing details, never reconstruct them.
 - **Each prompt:** snapshot the repo and record whether the prompt asks for a migration.
 - **Before a patch** (`write-guard.sh`):
   - Blocks env files, lockfiles, `.git/`, and the installed setup.
@@ -70,6 +70,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 - Agents cannot have a tool list. Read-only agents are enforced by the two guards through the hook input's `agent_type`.
 - Agents set `model_reasoning_effort` and use Codex's default model. Claude model names do not exist in Codex.
 - Skills cannot run commands before the model sees them, so each one starts with the command to run. The text after `$<name>` is its input.
+- Codex ignores `PreCompact` output, and its remote compaction ignores `compact_prompt`, so nothing here steers the summary itself.
 - Codex documents no LSP support, so `explorer` searches with text only.
 - The status line, plugins, `skillOverrides`, `cleanupPeriodDays`, and attribution are not ported.
 - Prompt history is off (`[history] persistence = "none"`), matching `CLAUDE_CODE_SKIP_PROMPT_HISTORY`.
@@ -84,7 +85,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 | Before a PR | `$review`, then `$pr` |
 | A bug, no ticket | `$debug <symptom, trace, file>` |
 | Day ends mid-plan, or a phase is committed and context is past 50% | `$continue <path>`; next session `$ac <paste the document>` |
-| Mid-phase and over about 75% | `/compact` keep the approved plan, current phase status, decisions, and failing checks |
+| Mid-phase, over about 75%, and `$continue` is not practical | `/compact`; it ignores any text after it |
 | Codex went the wrong way once | Esc twice on an empty composer, edit the earlier message, and continue from there; undo file changes with git |
 | Ticket needs a change in another repo | `$handoff`, then `$ac <paste>` in that repo |
 | Greenfield | `$design <what you want>` |
