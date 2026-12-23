@@ -1,6 +1,6 @@
 # React Native and Expo
 
-The repo's existing way of doing each of these wins; these apply where it has none. They assume the New Architecture: React Native 0.82 or newer, Expo SDK 55 or newer. Check `package.json` first; on an older version FlashList 1, Reanimated 3, and Gesture Handler 2 APIs apply, and you say so.
+The repo's existing way of doing each of these wins; these apply where it has none. They assume the New Architecture: React Native 0.82 or newer, Expo SDK 55 or newer. Check `package.json` first; on an older version FlashList 1 and Reanimated 3 APIs apply, and you say so. Check the Gesture Handler major on its own: Expo SDK 57 and older ship version 2.
 
 ## Structure
 
@@ -8,18 +8,26 @@ The repo's existing way of doing each of these wins; these apply where it has no
 - `useLocalSearchParams`, not `useGlobalSearchParams` (it re-renders every background screen). Never name a param `screen`, `params`, `initial`, or `state`.
 - `Stack.Protected` and `Tabs.Protected` gate navigation only; authorization is checked on the server.
 - `<Link href>` for navigation, `router.*` only for conditional logic, typed routes on, never string-built paths.
+- From Expo SDK 56, Expo Router does not depend on React Navigation: import from `expo-router/react-navigation`, `expo-router/js-tabs`, or `expo-router/js-stack`, never `@react-navigation/*`.
 - Platform differences live in platform files (`.ios.tsx`, `.android.tsx`, `.native.tsx`, `.web.tsx`) or `Platform.select`; never `Platform.OS` branches in JSX beyond one attribute.
 
 ## Components
 
-- `Pressable` for every touch target, never `Touchable*`. Targets reach 44 by 44 points on iOS and 48 by 48 dp on Android, through `hitSlop` if needed.
+- `Pressable` for every touch target, never the core `Touchable*`. Targets reach 44 by 44 points on iOS and 48 by 48 dp on Android, through `hitSlop` if needed.
 - `expo-image` with explicit dimensions and `contentFit`, never the core `Image`; `recyclingKey` inside recycled lists.
 - Safe areas from `react-native-safe-area-context`, never hardcoded insets.
 - Keyboard through `react-native-keyboard-controller`; the core `KeyboardAvoidingView` only where the repo already uses it.
 - `useWindowDimensions`, never `Dimensions.get` inside a component.
 - Never in new code, removed or deprecated in core: `ImageBackground` (a `View` with an absolute `expo-image`), `InteractionManager` (`requestIdleCallback`), `SafeAreaView`, `AsyncStorage`, `Clipboard`, `PushNotificationIOS`, `InputAccessoryView`, `StatusBar` `backgroundColor`.
+- From React Native 0.87, never import from `react-native/Libraries/*`, and type refs with `ViewInstance` or `TextInputInstance`. `submitBehavior`, not `blurOnSubmit`. New icons come from `@react-native-vector-icons/*`, not the deprecated `@expo/vector-icons`, unless the repo already uses it.
 - Styles in `StyleSheet.create` outside the component, or the repo's styling library.
 - `allowFontScaling` stays on; `maxFontSizeMultiplier` caps growth only where layout would break.
+
+## Forms
+
+- There is no `<form action>` or `useFormStatus`. Use the repo's form library, else `useActionState` with the dispatch called inside `startTransition` from the submit handler.
+- Submit is disabled while pending, errors show next to their field, and the keyboard never covers the focused input or the submit button.
+- Each `TextInput` sets the `keyboardType`, `autoComplete`, `textContentType`, and `returnKeyType` that fit its data.
 
 ## Lists
 
@@ -34,12 +42,13 @@ The repo's existing way of doing each of these wins; these apply where it has no
 - Never mutate a shared value inside `useAnimatedStyle`. Static styles stay in `StyleSheet.create` and merge as `[styles.box, animatedStyle]`.
 - Back to React through `scheduleOnRN`; `runOnJS` is deprecated and only for a version without it. The function it calls is defined in React scope.
 - Layout animation builders are created outside the component or in `useMemo`.
-- Gesture Handler: hook gestures (`usePanGesture`, `useTapGesture`) composed with `useSimultaneousGestures` and friends; `GestureHandlerRootView` sits at the app root.
+- Gesture Handler 3: hook gestures (`usePanGesture`, `useTapGesture`) composed with `useSimultaneousGestures` and friends. Version 2 has no such hooks: use `Gesture.Pan()` and `Gesture.Simultaneous()`. `GestureHandlerRootView` sits at the app root.
 
 ## Data and storage
 
-- Secrets and tokens in `expo-secure-store` only, values under 2 KB. Never in MMKV, AsyncStorage, or `EXPO_PUBLIC_` variables.
+- Secrets and tokens in `expo-secure-store` only. Keep values small and handle a rejected write: some iOS versions refuse values over about 2 KB. Never in MMKV, AsyncStorage, or `EXPO_PUBLIC_` variables.
 - MMKV for hot synchronous reads (settings, flags, small caches), `expo-sqlite` for anything relational or large. Do not add AsyncStorage.
+- From Expo SDK 58, `File.write()` in `expo-file-system` is async: await it.
 - Native streams (BLE, sensors, location) subscribe in one place and unsubscribe on cleanup.
 
 ## Config and native

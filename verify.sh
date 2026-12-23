@@ -127,6 +127,13 @@ check "stop-check blocks an over-budget turn" "$?" "2"
 check "stop-check names the budget" "$(has "$scratch/stop.err" 'The budget is 150 added lines')" "yes"
 event Stop '{"stop_hook_active":true,"last_assistant_message":"done"}' | "$hooks/stop-check.sh" 2>/dev/null
 check "stop-check lets the justified turn end" "$?" "0"
+printf 'const user = input as unknown as User;\n' >"$repo/src/cast.ts"
+event PostToolUse "$(jq -cn --arg c "$(printf '*** Begin Patch\n*** Add File: src/cast.ts\n+x\n*** End Patch\n')" '{tool_name:"apply_patch",tool_input:{command:$c},tool_response:"ok"}')" | "$hooks/post-edit-check.sh" --record-only
+event Stop '{"stop_hook_active":false,"last_assistant_message":"done"}' | "$hooks/stop-check.sh" 2>"$scratch/stop.err"
+check "stop-check blocks a double cast" "$(has "$scratch/stop.err" 'input as unknown as User')" "yes"
+printf 2 >"$TMPDIR/codex-stop-blocks-v"
+event Stop '{"stop_hook_active":true,"last_assistant_message":"done"}' | "$hooks/stop-check.sh" >"$scratch/stop.out" 2>/dev/null
+check "stop-check warns when the last fix is unchecked" "$(jq -r .systemMessage "$scratch/stop.out" | grep -c 'not re-checked')" "1"
 (cd "$repo" && "$hooks/stack-rules.sh") >"$scratch/stacks.out"
 mkdir -p "$codex_home/context"
 printf 'app context line\n' >"$codex_home/context/app.md"

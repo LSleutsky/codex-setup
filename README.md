@@ -47,7 +47,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
   - Blocks `find -delete` and `git checkout <ref> -- <path>`.
   - Blocks shell writes by the read-only agents.
 - **After a patch:** record the files it touched.
-- **Turn end** (`stop-check.sh`): lint, format, and typecheck everything the turn changed, by patch or shell (rustfmt and clippy for Rust). Holds the turn to 150 added lines, 8 files, and fewer than 3 new files. Scans added lines for non-ASCII, empty catches, debug output, suppressions, `any`, focused or skipped tests, narrating comments, commented-out code, new `TODO`, `FIXME`, or `XXX`, `todo!` or `unimplemented!`, Tailwind classes removed in v4, and removed assertions. A failure blocks the stop and comes back as the next prompt, at most twice a turn.
+- **Turn end** (`stop-check.sh`): lint, format, and typecheck everything the turn changed, by patch or shell (rustfmt and clippy for Rust). Holds the turn to 150 added lines, 8 files, and fewer than 3 new files. Scans added lines for non-ASCII, empty catches, debug output, suppressions, `any`, `as unknown as`, focused or skipped tests, narrating comments, commented-out code, new `TODO`, `FIXME`, or `XXX`, `todo!` or `unimplemented!`, Tailwind classes removed in v4, and removed assertions. A failure blocks the stop and comes back as the next prompt, at most twice a turn; after that you get a warning that the last fix was not re-checked.
 - **Session end:** delete the per-session temp files.
 
 ## Permissions
@@ -70,6 +70,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 - Agents cannot have a tool list. Read-only agents are enforced by the two guards through the hook input's `agent_type`.
 - Agents set `model_reasoning_effort` and use Codex's default model. Claude model names do not exist in Codex.
 - Skills cannot run commands before the model sees them, so each one starts with the command to run. The text after `$<name>` is its input.
+- Codex documents no LSP support, so `explorer` searches with text only.
 - The status line, plugins, `skillOverrides`, `cleanupPeriodDays`, and attribution are not ported.
 - Prompt history is off (`[history] persistence = "none"`), matching `CLAUDE_CODE_SKIP_PROMPT_HISTORY`.
 
@@ -84,6 +85,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 | A bug, no ticket | `$debug <symptom, trace, file>` |
 | Day ends mid-plan, or a phase is committed and context is past 50% | `$continue <path>`; next session `$ac <paste the document>` |
 | Mid-phase and over about 75% | `/compact` keep the approved plan, current phase status, decisions, and failing checks |
+| Codex went the wrong way once | Esc twice on an empty composer, edit the earlier message, and continue from there; undo file changes with git |
 | Ticket needs a change in another repo | `$handoff`, then `$ac <paste>` in that repo |
 | Greenfield | `$design <what you want>` |
 | A module absorbed several tickets | `$audit [path]` |

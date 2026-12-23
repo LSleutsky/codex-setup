@@ -7,7 +7,7 @@
 # Budget: more than 150 lines added, more than 8 files touched, or 3 or more new files, blocks the stop once with an order to delete or justify every addition. Removed lines and lockfiles never count; a binary file and a file only moved add no lines.
 # Blocking the stop is what makes the deletion pass happen.
 # Slop scan: the lines this turn's files add compared with HEAD are checked for what the rules forbid and, in a turn over budget, for new structure to justify; it also blocks once per turn.
-# Exit 2 blocks the stop and feeds stderr to Codex as the next prompt. At most two blocks per turn, so a fix round is re-checked and nothing loops.
+# Exit 2 blocks the stop and feeds stderr to Codex as the next prompt. At most two blocks per turn, so a fix round is re-checked and nothing loops; after the second, the user is warned that the last fix is unchecked.
 # To add a language: one case branch in post-edit-check.sh and one typecheck function here.
 set -u
 
@@ -33,6 +33,7 @@ else
   rm -f "$budget_fired" "$slop_fired"
 fi
 if [ "$blocks" -ge 2 ]; then
+  jq -cn '{systemMessage: "Stop checks failed twice this turn, so the last fix was not re-checked. Run lint and typecheck before you commit."}'
   rm -f "$marker" "$blocks_file" "$snapshot"
   exit 0
 fi
@@ -273,7 +274,7 @@ if [ ! -f "$slop_fired" ]; then
     js_only=""
     rust_only=""
     case "${path##*.}" in rs) rust_only='|dbg!\(|#!?\[allow\(|(todo|unimplemented)!\(|#\[ignore\]' ;; esac
-    case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs) js_only='|console\.(log|debug)\(|(as|:) any([^A-Za-z0-9_]|$)|(describe|it|test)\.(only|skip)\(' ;; esac
+    case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs) js_only='|console\.(log|debug)\(|(as|:) any([^A-Za-z0-9_]|$)|as unknown as([^A-Za-z0-9_]|$)|(describe|it|test)\.(only|skip)\(' ;; esac
     # Tailwind utilities removed in v4 and already deprecated in v3, so they are wrong at either version.
     tailwind_only=""
     case "${path##*.}" in ts | tsx | mts | cts | js | jsx | mjs | cjs | html | vue | svelte | astro | css | scss) tailwind_only='|(^|[^A-Za-z0-9_-])((bg|text|border|divide|ring|placeholder)-opacity-[0-9[(]|flex-(shrink|grow)(-[0-9[(]|[[:space:]"'"'"'`!]|$)|overflow-ellipsis|decoration-(slice|clone))' ;; esac
@@ -303,7 +304,7 @@ if [ ! -f "$slop_fired" ]; then
     failed=1
   fi
   if [ -n "$forbidden" ]; then
-    message="${message}These changes break the rules: non-ASCII, an empty catch, debug output, a suppressed lint or type error, \`any\`, a focused or skipped test, a comment narrating the change, commented-out code, a new TODO, FIXME, or XXX, an unfinished \`todo!\` or \`unimplemented!\`, a Tailwind class removed in v4, or a removed assertion. Fix each one; keep one only if it is required, and say why in one line:"$'\n'"$(printf '%s' "$forbidden" | head -n 40)"$'\n'
+    message="${message}These changes break the rules: non-ASCII, an empty catch, debug output, a suppressed lint or type error, \`any\`, \`as unknown as\`, a focused or skipped test, a comment narrating the change, commented-out code, a new TODO, FIXME, or XXX, an unfinished \`todo!\` or \`unimplemented!\`, a Tailwind class removed in v4, or a removed assertion. Fix each one; keep one only if it is required, and say why in one line:"$'\n'"$(printf '%s' "$forbidden" | head -n 40)"$'\n'
   fi
   if [ -n "$structure" ]; then
     message="${message}This turn added new structure. Inline or delete each one the task works without; the simplest code that works wins. Each one you keep gets one line in your reply naming the requirement that needs it:"$'\n'"$(printf '%s' "$structure" | head -n 40)"$'\n'
