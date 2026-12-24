@@ -13,6 +13,32 @@ bash ~/.local/share/codex-setup/install.sh
 
 Then start `codex`, run `/hooks`, and trust the hooks. Codex runs a hook only after you trust its exact definition, so do this again whenever an install changes `hooks.json`. Rerun the installer after every pull or edit. `bash verify.sh` installs into a throwaway HOME and checks every piece; it touches nothing else.
 
+## Omarchy
+
+Omarchy links `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` to one shared file, `~/.agents/AGENTS.md`. `install.sh` replaces that link with a regular `AGENTS.md` and leaves the shared file alone. It also removes herdr's session hook, which the second command below puts back.
+
+On Omarchy, run this on the first install and every update:
+
+```bash
+bash ~/.local/share/codex-setup/install.sh
+herdr integration install codex
+```
+
+Then start `codex`, run `/hooks`, and trust the hooks. Do this after the herdr command, since it changes `hooks.json`.
+
+Check it:
+
+```bash
+ls -l ~/.codex/AGENTS.md  # a regular file, not a link
+ls -l ~/.codex/skills ~/.agents/skills | grep omarchy  # links into /usr/share/omarchy
+herdr integration status | grep codex  # current
+```
+
+- **Omarchy skills:** the installer leaves their links alone. If any are missing, run `omarchy-agent-skills-link`.
+- **After choosing Codex as the default agent, or installing it, through Omarchy:** Omarchy links `AGENTS.md` to the shared file again. It keeps this setup's version as `~/.codex/AGENTS.md.bak`, or moves it into `~/.agents/AGENTS.md` if that file had no rules yet. Run the two commands again, then open `~/.agents/AGENTS.md` in an editor and delete any of these rules that ended up there. Do not use `omarchy agent instructions --edit` for this: it links the file again.
+- **Editing Omarchy config:** `~/.config` is outside the workspace, so Codex asks before writing there. To stop that, add its full path under `[permissions.setup.workspace_roots]`, as in "Permissions".
+- **`omarchy-contribute`:** the guards and command rules block `git commit` and `git push`, so run those yourself.
+
 ## What the installer does
 
 Writes to `~/.codex` and `~/.agents/skills`.

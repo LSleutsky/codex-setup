@@ -66,6 +66,11 @@ if printf '%s\n' "$existing_config" | grep -Eq '^[[:space:]]*(sandbox_mode[[:spa
   echo "removed sandbox_mode and [sandbox_workspace_write] from config.toml; add extra writable folders as \"<path>\" = true under [permissions.setup.workspace_roots]" >&2
 fi
 
+# Omarchy links AGENTS.md to the file every agent shares; cp would write through the link and overwrite that file.
+if [ -L "$target/AGENTS.md" ] && [ "$target/AGENTS.md" -ef "$HOME/.agents/AGENTS.md" ]; then
+  rm -f "$target/AGENTS.md"
+fi
+
 backup="$backups/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup"
 for owned in AGENTS.md config.toml hooks.json hooks code-rules stacks agents rules/setup.rules; do
