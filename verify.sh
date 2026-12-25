@@ -11,6 +11,8 @@ unset CODEX_HOME
 export TMPDIR="$scratch/tmp"
 mkdir -p "$HOME/.codex" "$TMPDIR"
 codex_home="$HOME/.codex"
+# Where a terminal would find the installed launcher.
+export PATH="$HOME/.local/bin:$PATH"
 failures=0
 
 check() {
@@ -37,6 +39,13 @@ trust_level = "trusted"
 [permissions.setup.workspace_roots]
 "/work/shared" = true
 EOF
+# What Omarchy and other tools leave: a shared AGENTS.md link, a linked skill, and a hook of their own.
+mkdir -p "$HOME/.agents" "$codex_home/skills" "$scratch/shared/linked-skill"
+printf 'shared rules\n' >"$HOME/.agents/AGENTS.md"
+ln -s "$HOME/.agents/AGENTS.md" "$codex_home/AGENTS.md"
+printf -- '---\nname: linked-skill\ndescription: A skill another tool linked.\n---\n' >"$scratch/shared/linked-skill/SKILL.md"
+ln -s "$scratch/shared/linked-skill" "$codex_home/skills/linked-skill"
+printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/usr/bin/env other-tool"}]}]}}\n' >"$codex_home/hooks.json"
 bash "$repo_dir/install.sh" >"$scratch/install1.log" 2>&1
 check "install exits 0" "$?" "0"
 cp "$codex_home/config.toml" "$scratch/config1.toml"
@@ -56,6 +65,11 @@ check "agents installed" "$(ls "$codex_home/agents" | wc -l | tr -d ' ')" "$(ls 
 check "skills installed" "$(ls "$HOME/.agents/skills" | wc -l | tr -d ' ')" "$(ls "$repo_dir/skills" | wc -l | tr -d ' ')"
 check "every skill is manual only" "$(grep -L 'allow_implicit_invocation: false' "$HOME"/.agents/skills/*/agents/openai.yaml | wc -l | tr -d ' ')" "0"
 check "nothing installed points into ~/.claude" "$(grep -rlE '\.claude/|CLAUDE_' "$codex_home/AGENTS.md" "$codex_home/agents" "$codex_home/hooks" "$HOME/.agents/skills" | wc -l | tr -d ' ')" "0"
+check "another tool's hook is kept once" "$(grep -c 'other-tool' "$codex_home/hooks.json")" "1"
+check "this repo's hooks are registered once" "$(jq '[.hooks[][].hooks[].command | select(startswith("~/.codex/hooks/"))] | length' "$codex_home/hooks.json")" "$(jq '[.hooks[][].hooks[]] | length' "$repo_dir/hooks.json")"
+check "shared AGENTS.md is untouched" "$(cat "$HOME/.agents/AGENTS.md")" "shared rules"
+check "AGENTS.md is this repo's" "$([ ! -L "$codex_home/AGENTS.md" ] && cmp -s "$repo_dir/AGENTS.md" "$codex_home/AGENTS.md" && echo yes)" "yes"
+check "codex on PATH is the launcher" "$(CODEX_SETUP_PROBE=1 codex)" "codex-setup-launcher"
 
 # 2. What Codex puts in front of the model, rendered offline in a React repo.
 repo="$scratch/app"
@@ -69,6 +83,7 @@ check "prompt holds AGENTS.md" "$(has "$scratch/prompt.txt" 'The deliverable is 
 check "prompt holds the read denials" "$(has "$scratch/prompt.txt" 'denies reading these paths')" "yes"
 check "prompt makes context writable" "$(has "$scratch/prompt.txt" "$codex_home/context")" "yes"
 # Manual-only skills stay out of the prompt's skill list by design; `$name` still invokes them.
+check "prompt lists a linked skill" "$(has "$scratch/prompt.txt" '/linked-skill/SKILL.md')" "yes"
 check "prompt leaves manual skills out" "$(has "$scratch/prompt.txt" "$HOME/.agents/skills/ac/SKILL.md")" "no"
 
 # 3. Command rules.
@@ -143,11 +158,85 @@ event SessionStart '{"source":"compact"}' | (cd "$repo" && "$hooks/session-conte
 check "session-context gives git state after a compaction" "$(has "$scratch/compact.out" '?? src/')" "yes"
 check "session-context gives no git state at startup" "$(has "$scratch/context.out" 'Git state now')" "no"
 check "stack-rules stays quiet for plain React" "$(wc -c <"$scratch/stacks.out" | tr -d ' ')" "0"
-cargo new -q --vcs none "$scratch/rust-app" && printf 'tokio = "1"\n' >>"$scratch/rust-app/Cargo.toml"
-(cd "$scratch/rust-app" && "$hooks/stack-rules.sh") >"$scratch/crate-stacks.out"
-check "stack-rules picks tokio from Cargo.toml" "$(has "$scratch/crate-stacks.out" '# Tokio')" "yes"
+# `stack-rules.sh` reads Cargo.toml through cargo, so this needs a machine with Rust.
+if cargo --version >/dev/null 2>&1; then
+  cargo new -q --vcs none "$scratch/rust-app" && printf 'tokio = "1"\n' >>"$scratch/rust-app/Cargo.toml"
+  (cd "$scratch/rust-app" && "$hooks/stack-rules.sh") >"$scratch/crate-stacks.out"
+  check "stack-rules picks tokio from Cargo.toml" "$(has "$scratch/crate-stacks.out" '# Tokio')" "yes"
+fi
 event SessionEnd '{"reason":"other"}' | "$hooks/session-end.sh"
 check "session-end clears temp files" "$(ls "$TMPDIR" | grep -c -- '-v$')" "0"
+
+# 6. The launcher: codex starts from any directory, and secret files stay unreadable.
+other="$scratch/other"
+deep="$repo/1/2/3/4/5/6/7/8/9/10"
+mkdir -p "$repo/apps/[id]" "$repo/a b" "$repo/certs" "$repo/locked/no" "$HOME/project" "$other" "$deep" "$scratch/wrapper" "$scratch/account"
+for secret in "$repo/.env" "$repo/apps/[id]/.env.local" "$repo/a b/x.key" "$deep/.env" "$other/.env" "$HOME/project/.env" "$scratch/target.txt"; do
+  echo secret >"$secret"
+done
+ln -s "$scratch/target.txt" "$repo/certs/.env"
+printf -- '-----BEGIN CERTIFICATE-----\n' >"$repo/certs/public.pem"
+printf -- '-----BEGIN CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\n' >"$repo/certs/both.pem"
+echo text >"$repo/plain.txt"
+# From directory $1, prints `starts` when the sandbox runs, then whether a command in it can read file $2.
+reads() {
+  (cd "$1" && codex sandbox -- sh -c 'echo starts; cat "$1" >/dev/null 2>&1 && echo readable || echo denied' sh "$2" 2>/dev/null) | tr '\n' ' '
+}
+check "launcher: plain file" "$(reads "$repo" plain.txt)" "starts readable "
+check "launcher: private key in a pem" "$(reads "$repo" certs/both.pem)" "starts denied "
+check "launcher: folder with a space" "$(reads "$repo" 'a b/x.key')" "starts denied "
+check "launcher: folder with brackets" "$(reads "$repo" 'apps/[id]/.env.local')" "starts denied "
+chmod 111 "$repo/locked/no"
+for dir in "$HOME" / /tmp "$repo" "$repo/apps/[id]"; do
+  check "launcher: starts in $dir beside a locked folder" "$(reads "$dir" plain.txt | cut -d' ' -f1)" "starts"
+done
+check "launcher: secret beside a locked folder" "$(reads "$repo" .env)" "starts denied "
+
+# macOS matches wildcards inside the launch directory only, so the rest is what the search adds on Linux.
+if [ "$(uname -s)" != Darwin ]; then
+  for dir in "$HOME" / /tmp "$repo"; do
+    check "launcher: another project's secret, from $dir" "$(reads "$dir" "$HOME/project/.env")" "starts denied "
+  done
+  check "launcher: /tmp is writable from /" "$(cd / && codex sandbox -- sh -c 'f=$(TMPDIR=/tmp mktemp) && rm "$f" && echo yes' 2>/dev/null)" "yes"
+  check "launcher: -C into a folder the user cannot write" "$(cd "$repo" && codex -C / sandbox -- echo starts 2>/dev/null)" "starts"
+  check "launcher: public certificate" "$(reads "$repo" certs/public.pem)" "starts readable "
+  check "launcher: ten folders deep" "$(reads "$repo" "$deep/.env")" "starts denied "
+  check "launcher: target of a link" "$(reads "$repo" "$scratch/target.txt")" "starts denied "
+  check "launcher: secret under --add-dir" "$(cd "$repo" && codex --add-dir "$other" sandbox -- sh -c 'echo starts; cat "$1" 2>/dev/null' sh "$other/.env" 2>/dev/null)" "starts"
+  mkdir -p "$repo/apps/locked/no"
+  chmod 111 "$repo/apps/locked/no"
+  check "launcher: brackets beside a locked folder" "$(reads "$repo" .env)" "starts denied "
+  check "launcher: names the file it cannot block" "$(cd "$repo" && codex sandbox -- true 2>&1 | grep -cF 'cannot block 1 secret files')" "1"
+  chmod 755 "$repo/apps/locked/no"
+  mkdir -p "$HOME/many"
+  (cd "$HOME/many" && seq 1 1500 | sed 's/$/.key/' | xargs touch)
+  check "launcher: 1500 secret files" "$(reads "$repo" .env)" "starts denied "
+  rm -rf "$HOME/many"
+fi
+chmod 755 "$repo/locked/no"
+
+# A wrapper such as Omarchy's account switcher, which puts itself first and then searches PATH again.
+cat >"$scratch/wrapper/codex" <<EOF
+#!/usr/bin/env bash
+echo run >>"$scratch/wrapper.log"
+next=\$(type -aP codex | grep -vF "$scratch/wrapper/" | head -n 1)
+export PATH="$scratch/wrapper:\${PATH//"$scratch/wrapper:"/}"
+exec "\$next" "\$@"
+EOF
+chmod +x "$scratch/wrapper/codex"
+check "launcher: behind a wrapper" "$(PATH="$scratch/wrapper:$PATH" && reads "$repo" .env)" "starts denied "
+check "launcher: in front of a wrapper" "$(PATH="$HOME/.local/bin:$scratch/wrapper:${PATH#*:}" && reads "$repo" .env)" "starts denied "
+check "launcher: the wrapper ran both times" "$([ "$(wc -l <"$scratch/wrapper.log")" -ge 2 ] && echo yes)" "yes"
+check "launcher: an account without this setup" "$(export CODEX_HOME="$scratch/account" && reads "$repo" .env)" "starts denied "
+
+# Another codex already in ~/.local/bin, where the official installer puts it.
+rm "$HOME/.local/bin/codex"
+printf '#!/bin/sh\necho official\n' >"$HOME/.local/bin/codex"
+chmod +x "$HOME/.local/bin/codex"
+bash "$repo_dir/install.sh" >/dev/null 2>"$scratch/install3.log"
+check "install says when PATH misses the launcher" "$?$(grep -c 'ACTION NEEDED' "$scratch/install3.log")" "11"
+check "install leaves the other codex alone" "$("$HOME/.local/bin/codex")" "official"
+check "the PATH line it prints works" "$(PATH="$HOME/.codex/bin:$PATH" && CODEX_SETUP_PROBE=1 codex)" "codex-setup-launcher"
 
 printf '\n%s failed\n' "$failures"
 [ "$failures" -eq 0 ]

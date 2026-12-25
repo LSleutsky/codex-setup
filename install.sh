@@ -2,7 +2,7 @@
 # Builds ~/.codex and ~/.agents/skills from this repo. Run after cloning, and again after any change here.
 #
 # Owned by this repo, replaced every run:
-#   1. AGENTS.md, hooks/, code-rules/, stacks/, hooks.json, rules/setup.rules
+#   1. AGENTS.md, hooks/, code-rules/, stacks/, bin/codex, rules/setup.rules, and this repo's entries in hooks.json
 #   2. ~/.agents/skills/<name> and agents/<name>.toml for every name in this repo
 #   3. In config.toml: approval_policy, default_permissions, [history], [permissions.setup],
 #      [permissions.setup.filesystem] and [permissions.setup.filesystem.":workspace_roots"]. sandbox_mode and
@@ -11,7 +11,8 @@
 # Machine-local, never touched:
 #   1. context/, worklogs/ and docs/ (written by $map, $note, $log, $design-doc)
 #   2. Any skill or agent not from this repo, and rules/default.rules, where Codex saves approvals
-#   3. Auth, sessions, and every other config.toml key, including [permissions.setup.workspace_roots]
+#   3. Hooks in hooks.json that other tools added
+#   4. Auth, sessions, and every other config.toml key, including [permissions.setup.workspace_roots]
 
 set -eu
 
@@ -66,6 +67,14 @@ if printf '%s\n' "$existing_config" | grep -Eq '^[[:space:]]*(sandbox_mode[[:spa
   echo "removed sandbox_mode and [sandbox_workspace_write] from config.toml; add extra writable folders as \"<path>\" = true under [permissions.setup.workspace_roots]" >&2
 fi
 
+# Hooks that other tools added to hooks.json are kept, after this repo's.
+existing_hooks="{}"
+[ -s "$target/hooks.json" ] && existing_hooks=$(cat "$target/hooks.json")
+merged_hooks=$(jq --argjson existing "$existing_hooks" '
+  ($existing.hooks // {} | map_values(map(.hooks |= map(select((.command // "") | startswith("~/.codex/hooks/") | not))) | map(select(.hooks | length > 0)))) as $others
+  | reduce ($others | to_entries[]) as $event (.; .hooks[$event.key] += $event.value)' "$repo_dir/hooks.json") ||
+  { echo "$target/hooks.json could not be merged. Fix or remove it and rerun; nothing was changed." >&2; exit 1; }
+
 # Omarchy links AGENTS.md to the file every agent shares; cp would write through the link and overwrite that file.
 if [ -L "$target/AGENTS.md" ] && [ "$target/AGENTS.md" -ef "$HOME/.agents/AGENTS.md" ]; then
   rm -f "$target/AGENTS.md"
@@ -96,7 +105,14 @@ rm -rf "$target/hooks" "$target/code-rules" "$target/stacks"
 cp -R "$repo_dir/hooks" "$repo_dir/code-rules" "$repo_dir/stacks" "$target/"
 chmod +x "$target"/hooks/*.sh
 cp "$repo_dir/setup.rules" "$target/rules/setup.rules"
-cp "$repo_dir/hooks.json" "$target/hooks.json"
+printf '%s\n' "$merged_hooks" >"$target/hooks.json"
+mkdir -p "$target/bin" "$HOME/.local/bin"
+cp "$repo_dir/bin/codex" "$target/bin/codex"
+chmod +x "$target/bin/codex"
+# Another codex in ~/.local/bin, such as the official installer's, is left alone; the PATH check at the end covers that case.
+if [ ! -e "$HOME/.local/bin/codex" ] && [ ! -L "$HOME/.local/bin/codex" ]; then
+  ln -s "$target/bin/codex" "$HOME/.local/bin/codex"
+fi
 
 cp "$repo_dir/AGENTS.md" "$target/AGENTS.md"
 
@@ -121,3 +137,9 @@ mv "$target/config.toml.tmp" "$target/config.toml"
 
 echo "installed into $target and $skills_dir (backup: $backup)"
 echo "next: start codex, run /hooks, and trust the hooks; Codex runs a hook only after its exact definition is trusted"
+
+if [ "$(CODEX_SETUP_PROBE=1 codex --version 2>/dev/null)" != codex-setup-launcher ]; then
+  echo "ACTION NEEDED: this terminal starts codex without the secret file rules. Add this as the last line of your shell startup file (~/.zshrc or ~/.bashrc), open a new terminal, and rerun:" >&2
+  echo '  export PATH="$HOME/.codex/bin:$PATH"' >&2
+  exit 1
+fi

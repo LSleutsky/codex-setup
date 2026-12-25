@@ -15,9 +15,9 @@ Then start `codex`, run `/hooks`, and trust the hooks. Codex runs a hook only af
 
 ## Omarchy
 
-Omarchy links `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` to one shared file, `~/.agents/AGENTS.md`. `install.sh` replaces that link with a regular `AGENTS.md` and leaves the shared file alone. It also removes herdr's session hook, which the second command below puts back.
+Omarchy links `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md` to one shared file, `~/.agents/AGENTS.md`. `install.sh` replaces that link with a regular `AGENTS.md` and leaves the shared file alone. Hooks that other tools added, such as herdr's, are kept.
 
-On Omarchy, run this on the first install and every update:
+On Omarchy, run this on the first install:
 
 ```bash
 bash ~/.local/share/codex-setup/install.sh
@@ -43,9 +43,10 @@ herdr integration status | grep codex  # current
 
 Writes to `~/.codex` and `~/.agents/skills`.
 
-- Replaces `AGENTS.md`, `hooks/`, `code-rules/`, `stacks/`, `hooks.json`, `rules/setup.rules`, and every skill and agent that exists in this repo. A skill or agent deleted here is deleted there on the next run.
+- Replaces `AGENTS.md`, `hooks/`, `code-rules/`, `stacks/`, `bin/codex`, `rules/setup.rules`, its own entries in `hooks.json`, and every skill and agent that exists in this repo. A skill or agent deleted here is deleted there on the next run.
 - In `config.toml`, replaces `approval_policy`, `default_permissions`, `[history]`, `[permissions.setup]`, `[permissions.setup.filesystem]`, and `[permissions.setup.filesystem.":workspace_roots"]`. It removes `sandbox_mode` and `[sandbox_workspace_write]`, since Codex does not combine them with `default_permissions`. Codex checks the merged file before anything is written; a file it rejects stops the run with nothing changed.
-- Never touches `context/`, `worklogs/`, `docs/`, other skills and agents, `rules/default.rules` (where Codex saves "always allow" approvals), auth, sessions, or any other `config.toml` key.
+- Links `~/.local/bin/codex` to the launcher when nothing is there. If your terminal would still start codex without the launcher, it prints the `PATH` line to add and exits 1.
+- Never touches hooks other tools added, `context/`, `worklogs/`, `docs/`, other skills and agents, `rules/default.rules` (where Codex saves "always allow" approvals), auth, sessions, or any other `config.toml` key.
 - Backs up what it replaces to `~/.codex-setup-backups/`, keeping the last 5.
 
 ## What loads when
@@ -81,6 +82,12 @@ Writes to `~/.codex` and `~/.agents/skills`.
 - `approval_policy = "on-request"` with the `setup` permissions profile.
   - Writes go to the workspace and to `context/`, `worklogs/`, and `docs/`. Codex asks before anything else.
   - Reads of env files, keys, and credential files are denied. Example env files stay readable.
+- `bin/codex` is a launcher that runs in front of the real codex. Codex's own wildcard rules stop it from starting when any folder in the workspace is unreadable, so on Linux the launcher finds the secret files under the launch and home directories and denies each by exact path. macOS keeps the wildcards, which need no search there.
+  - A secret file created after launch is not in the list until codex restarts. The hooks still refuse commands that name one, except `*.key` files.
+  - `node_modules` and certificate files without a private key are not denied.
+  - Codex accepts about 1000 denied files, and cannot deny one whose path has `*`, `?` or `[` next to an unreadable folder. The launcher prints a line when it leaves a file out.
+  - In a folder you cannot write to, such as `/`, the session is read-only.
+  - Codex started without the launcher, such as by an editor extension, has only the fixed paths in `config.toml` and the hooks.
 - To let Codex write another folder on this machine (a sibling repo, a handoff folder), add `"<path>" = true` under `[permissions.setup.workspace_roots]` in `~/.codex/config.toml`. The installer keeps it.
 - `rules/setup.rules`:
   - `forbidden`: `git add`, `stage`, `rm`, `mv`, `stash`, `commit`, `push`, and `gh pr merge`.

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Starts the real codex with the secret files under the launch and home directories denied by exact path.
+#
+# On Linux, Codex expands a wildcard deny such as `**/*.key` itself and refuses to start when any folder in the
+# workspace is unreadable. This search skips such folders, and also covers other projects and any depth.
+# macOS matches wildcards natively, without a search, so there they are passed as they are.
+set -u
+
+# install.sh runs `codex` with this set, to learn whether PATH leads here.
+[ -z "${CODEX_SETUP_PROBE:-}" ] || { echo codex-setup-launcher; exit 0; }
+
+secret_names=(
+  .env .env.local .env.development .env.development.local .env.production .env.production.local
+  .env.test .env.test.local .env.staging .envrc .npmrc .netrc '*.pem' '*.key' '*.p12' 'id_rsa*' 'id_ed25519*'
+)
+# Codex 0.180 fails with "Argument list too long" somewhere between 1000 and 3000 denied paths.
+max_denied=1000
+
+# The real codex is the next one on PATH after this file. A wrapper found there may search PATH again and exec back here:
+# `exec` keeps the process id, so what this process already tried is skipped and the two can never loop.
+tried=""
+launched_by="${CODEX_SETUP_TRIED:-}"
+[ "${launched_by%%:*}" != "$$" ] || tried="${launched_by#*:}"
+real_codex="" first_other="" passed_self=no
+IFS=: read -r -a path_dirs <<<"$PATH"
+for dir in "${path_dirs[@]}"; do
+  candidate="${dir:-.}/codex"
+  [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+  case ":$tried:" in *":$candidate:"*) continue ;; esac
+  if [ "$candidate" -ef "$0" ]; then
+    passed_self=yes
+  elif [ "$passed_self" = yes ]; then
+    real_codex="$candidate"
+    break
+  else
+    first_other="${first_other:-$candidate}"
+  fi
+done
+[ "$passed_self" = yes ] || real_codex="$first_other"
+[ -n "$real_codex" ] || { echo "The real codex is not on PATH after $0. Install Codex and rerun." >&2; exit 127; }
+export CODEX_SETUP_TRIED="$$:$tried:$real_codex"
+# Back from a wrapper: the arguments already hold the rules.
+[ -z "$tried" ] || exec "$real_codex" "$@"
+
+base_profile=":workspace"
+start_codex() {
+  exec "$real_codex" -c 'default_permissions="setup"' -c "permissions.setup.extends=\"$base_profile\"" \
+    -c "permissions.setup.filesystem={$1}" "${@:2}"
+}
+
+denied=""
+if [ "$(uname -s)" = Darwin ]; then
+  for name in "${secret_names[@]}"; do
+    denied+="\"**/$name\"=\"deny\","
+  done
+  start_codex "\":workspace_roots\"={${denied%,}}" "$@"
+fi
+
+name_tests=()
+for name in "${secret_names[@]}"; do
+  name_tests+=(-o -name "$name")
+done
+
+# The launch directory comes first, so its files are the last to be dropped at `max_denied`.
+search_roots=("$PWD")
+work_dir="$PWD"
+previous=""
+for arg in "$@"; do
+  case "$previous" in -C | --cd) work_dir="$arg" ;; --add-dir) search_roots+=("$arg") ;; esac
+  case "$arg" in --cd=*) work_dir="${arg#*=}" ;; --add-dir=*) search_roots+=("${arg#*=}") ;; esac
+  previous="$arg"
+done
+search_roots+=("$work_dir" "$HOME")
+# Codex cannot start with a writable workspace in a folder the user cannot write to, such as `/`.
+if [ ! -w "$work_dir" ]; then
+  base_profile=":read-only"
+  denied='"/tmp"="write",'
+fi
+
+declare -A seen=()
+denied_count=0
+not_denied=()
+while IFS= read -r -d '' file; do
+  # The sandbox cannot mount over a symlink, so a link is denied at its target.
+  file=$(readlink -f -- "$file") && [ -f "$file" ] && [ -z "${seen[$file]:-}" ] || continue
+  seen[$file]=1
+  # Public certificate bundles hold no secret, and tools need them for HTTPS.
+  case "$file" in
+    *.pem) grep -q CERTIFICATE -- "$file" 2>/dev/null && ! grep -q 'PRIVATE KEY' -- "$file" && continue ;;
+  esac
+  pattern="$file"
+  case "$file" in
+    *[*?[]*)
+      # Codex reads these characters as a wildcard and searches from the last folder before them, which must be readable throughout.
+      search_start="${file%%[*?[]*}"
+      if ! find "${search_start%/*}/" -type d >/dev/null 2>&1; then
+        not_denied+=("$file")
+        continue
+      fi
+      pattern=$(printf '%s' "$file" | sed 's/[*?[]/[&]/g')
+      ;;
+  esac
+  if [ "$denied_count" -ge "$max_denied" ]; then
+    not_denied+=("$file")
+    continue
+  fi
+  denied_count=$((denied_count + 1))
+  pattern=${pattern//\\/\\\\}
+  pattern=${pattern//\"/\\\"}
+  denied+="\"$pattern\"=\"deny\","
+done < <(find "${search_roots[@]}" \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -name node_modules \) -prune -o \
+  \( "${name_tests[@]:1}" \) \( -type f -o -type l \) -print0 2>/dev/null)
+
+if [ "${#not_denied[@]}" -gt 0 ]; then
+  printf 'codex-setup: the sandbox cannot block %s secret files, only the hooks guard them. First: %s\n' "${#not_denied[@]}" "${not_denied[0]}" >&2
+fi
+start_codex "${denied%,}" "$@"

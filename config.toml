@@ -9,7 +9,6 @@ description = "Workspace writes, setup state writes, and no reads of env or cred
 extends = ":workspace"
 
 [permissions.setup.filesystem]
-glob_scan_max_depth = 8
 "~/.ssh" = "deny"
 "~/.aws" = "deny"
 "~/.git-credentials" = "deny"
@@ -21,22 +20,3 @@ glob_scan_max_depth = 8
 "~/.codex/context" = "write"
 "~/.codex/worklogs" = "write"
 "~/.codex/docs" = "write"
-
-[permissions.setup.filesystem.":workspace_roots"]
-"**/.env" = "deny"
-"**/.env.local" = "deny"
-"**/.env.development" = "deny"
-"**/.env.development.local" = "deny"
-"**/.env.production" = "deny"
-"**/.env.production.local" = "deny"
-"**/.env.test" = "deny"
-"**/.env.test.local" = "deny"
-"**/.env.staging" = "deny"
-"**/.envrc" = "deny"
-"**/.npmrc" = "deny"
-"**/.netrc" = "deny"
-"**/*.pem" = "deny"
-"**/*.key" = "deny"
-"**/*.p12" = "deny"
-"**/id_rsa*" = "deny"
-"**/id_ed25519*" = "deny"
