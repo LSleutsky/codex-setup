@@ -222,7 +222,7 @@ if [ -n "$rust_paths" ] && command -v cargo >/dev/null 2>&1; then
     clippy_status=$?
     if [ "$clippy_status" -eq 0 ]; then
       output=$(printf '%s\n' "$rust_paths" | while IFS= read -r path; do
-        case "$path" in "$root"/*) printf '%s\n' "$output" | awk -v prefix="${path#"$root"/}:" 'index($0, prefix) == 1' ;; esac
+        case "$path" in ("$root"/*) printf '%s\n' "$output" | awk -v prefix="${path#"$root"/}:" 'index($0, prefix) == 1' ;; esac
       done)
     fi
     if [ "$clippy_status" -ne 0 ] || [ -n "$output" ]; then

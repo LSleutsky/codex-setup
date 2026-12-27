@@ -44,7 +44,7 @@ merged_config=$(
   # Codex's Linux sandbox cannot mount over a symlink, so a denied home path that is a link is denied at its target.
   printf '%s\n' "$repo_config" | sed -n '/^[[:space:]]*\[/,$p' | while IFS= read -r line; do
     case "$line" in
-      '"~/'*'" = "deny"')
+      ('"~/'*'" = "deny"')
         path="${line#\"~/}"
         path="$HOME/${path%\" = \"deny\"}"
         if [ -L "$path" ]; then
