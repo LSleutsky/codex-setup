@@ -1,8 +1,3 @@
----
-paths:
-  - "**/*.{tsx,jsx,html,vue,svelte,astro}"
----
-
 # Accessibility (web)
 
 Target WCAG 2.2 AA. Reuse the repo's accessible components first. React Native accessibility is in the React Native stack rules.

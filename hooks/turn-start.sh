@@ -6,19 +6,34 @@
 set -u
 
 input=$(cat)
+agent_type=""
+session_id=""
+project_dir=""
+prompt=""
+{
+  IFS= read -r -d '' agent_type || true
+  IFS= read -r -d '' session_id || true
+  IFS= read -r -d '' project_dir || true
+  IFS= read -r -d '' prompt || true
+} < <(jq -j '[
+  (.agent_type // ""),
+  (.session_id // ""),
+  (.cwd // ""),
+  (.prompt // "")
+] | map(tostring + "\u0000") | add' <<<"$input" 2>/dev/null || true)
 # A spawned agent's prompt arrives under the parent's session id and must not reset the parent's turn.
-[ -z "$(jq -r '.agent_type // empty' <<<"$input")" ] || exit 0
-session_id=$(jq -r '.session_id // empty' <<<"$input")
-project_dir=$(jq -r '.cwd // empty' <<<"$input")
+[ -z "$agent_type" ] || exit 0
 [ -n "$session_id" ] && [ -n "$project_dir" ] || exit 0
 
-snapshot="${TMPDIR:-/tmp}/codex-turn-start-${session_id}"
-rm -f "$snapshot"
+tmp="${TMPDIR:-/tmp}"
+snapshot="$tmp/codex-turn-start-${session_id}"
+baseline_diff="$tmp/codex-turn-diff-${session_id}"
+rm -f "$snapshot" "$baseline_diff"
 
 # Codex hooks cannot ask, so write-guard.sh allows a migration only in a turn whose prompt asks for one.
-migration_ok="${TMPDIR:-/tmp}/codex-migration-ok-${session_id}"
+migration_ok="$tmp/codex-migration-ok-${session_id}"
 rm -f "$migration_ok"
-if jq -r '.prompt // empty' <<<"$input" | grep -qi 'migrat'; then
+if printf '%s' "$prompt" | grep -qi 'migrat'; then
   : >"$migration_ok"
 fi
 if root=$(git -C "$project_dir" rev-parse --show-toplevel 2>/dev/null); then
@@ -28,4 +43,5 @@ if root=$(git -C "$project_dir" rev-parse --show-toplevel 2>/dev/null); then
       printf 'U\t%s\t%s\n' "$(grep -Ic '' "$root/$path" 2>/dev/null)" "$path"
     done
   } >"$snapshot"
+  git -C "$root" diff -U0 HEAD -- 2>/dev/null >"$baseline_diff" || true
 fi

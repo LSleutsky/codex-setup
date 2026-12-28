@@ -40,11 +40,13 @@ trust_level = "trusted"
 "/work/shared" = true
 EOF
 # What Omarchy and other tools leave: a shared AGENTS.md link, a linked skill, and a hook of their own.
-mkdir -p "$HOME/.agents" "$codex_home/skills" "$scratch/shared/linked-skill"
+mkdir -p "$HOME/.agents" "$codex_home/skills" "$codex_home/hooks" "$scratch/shared/linked-skill"
 printf 'shared rules\n' >"$HOME/.agents/AGENTS.md"
 ln -s "$HOME/.agents/AGENTS.md" "$codex_home/AGENTS.md"
 printf -- '---\nname: linked-skill\ndescription: A skill another tool linked.\n---\n' >"$scratch/shared/linked-skill/SKILL.md"
 ln -s "$scratch/shared/linked-skill" "$codex_home/skills/linked-skill"
+printf '#!/bin/sh\nexit 0\n' >"$codex_home/hooks/other-hook.sh"
+chmod +x "$codex_home/hooks/other-hook.sh"
 printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/usr/bin/env other-tool"}]}]}}\n' >"$codex_home/hooks.json"
 bash "$repo_dir/install.sh" >"$scratch/install1.log" 2>&1
 check "install exits 0" "$?" "0"
@@ -52,6 +54,7 @@ cp "$codex_home/config.toml" "$scratch/config1.toml"
 bash "$repo_dir/install.sh" >"$scratch/install2.log" 2>&1
 check "reinstall exits 0" "$?" "0"
 check "reinstall leaves config.toml identical" "$(cmp -s "$scratch/config1.toml" "$codex_home/config.toml" && echo same)" "same"
+check "config.toml mode is 600" "$(ls -l "$codex_home/config.toml" | cut -c1-10)" "-rw-------"
 check "config keeps model" "$(has "$codex_home/config.toml" 'model = "kept-model"')" "yes"
 check "config keeps [projects]" "$(has "$codex_home/config.toml" '[projects."/work/app"]')" "yes"
 check "config keeps workspace_roots" "$(has "$codex_home/config.toml" '"/work/shared" = true')" "yes"
@@ -66,6 +69,7 @@ check "skills installed" "$(ls "$HOME/.agents/skills" | wc -l | tr -d ' ')" "$(l
 check "every skill is manual only" "$(grep -L 'allow_implicit_invocation: false' "$HOME"/.agents/skills/*/agents/openai.yaml | wc -l | tr -d ' ')" "0"
 check "nothing installed points into ~/.claude" "$(grep -rlE '\.claude/|CLAUDE_' "$codex_home/AGENTS.md" "$codex_home/agents" "$codex_home/hooks" "$HOME/.agents/skills" | wc -l | tr -d ' ')" "0"
 check "another tool's hook is kept once" "$(grep -c 'other-tool' "$codex_home/hooks.json")" "1"
+check "another tool's hook script is kept" "$([ -x "$codex_home/hooks/other-hook.sh" ] && echo yes || echo no)" "yes"
 check "this repo's hooks are registered once" "$(jq '[.hooks[][].hooks[].command | select(startswith("~/.codex/hooks/"))] | length' "$codex_home/hooks.json")" "$(jq '[.hooks[][].hooks[]] | length' "$repo_dir/hooks.json")"
 check "shared AGENTS.md is untouched" "$(cat "$HOME/.agents/AGENTS.md")" "shared rules"
 check "AGENTS.md is this repo's" "$([ ! -L "$codex_home/AGENTS.md" ] && cmp -s "$repo_dir/AGENTS.md" "$codex_home/AGENTS.md" && echo yes)" "yes"
@@ -94,6 +98,9 @@ check "rule: git push" "$(rule git push origin main)" "forbidden"
 check "rule: git stash" "$(rule git stash)" "forbidden"
 check "rule: gh pr merge" "$(rule gh pr merge 1)" "forbidden"
 check "rule: npm install" "$(rule npm install react)" "prompt"
+check "rule: bun add" "$(rule bun add zod)" "prompt"
+check "rule: uv sync" "$(rule uv sync)" "prompt"
+check "rule: poetry add" "$(rule poetry add httpx)" "prompt"
 check "rule: rm -rf" "$(rule rm -rf dist)" "prompt"
 check "rule: git reset" "$(rule git reset --hard)" "prompt"
 check "rule: git checkout --" "$(rule git checkout -- a.ts)" "prompt"
@@ -108,11 +115,20 @@ check "bash-guard: cat .env.local" "$(bash_guard 'cat apps/web/.env.local')" "2"
 check "bash-guard: cat .env.example" "$(bash_guard 'cat .env.example')" "0"
 check "bash-guard: process.env in code" "$(bash_guard 'grep -r process.env src')" "0"
 check "bash-guard: ssh key" "$(bash_guard 'cat ~/.ssh/id_ed25519')" "2"
+check "bash-guard: key file" "$(bash_guard 'cat certs/private.key')" "2"
+check "bash-guard: service account json" "$(bash_guard 'cat service-account-prod.json')" "2"
 check "bash-guard: git -C . commit" "$(bash_guard 'git -C . commit -m x')" "2"
 check "bash-guard: wrapped git push" "$(bash_guard 'bash -c "git push"')" "2"
+check "bash-guard: wrapped gh pr merge" "$(bash_guard 'bash -c "gh pr merge 1"')" "2"
 check "bash-guard: git pull" "$(bash_guard 'git pull')" "2"
 check "bash-guard: git status" "$(bash_guard 'git status --short')" "0"
+check "bash-guard: sudo" "$(bash_guard 'sudo ls')" "2"
+check "bash-guard: wrapped sudo" "$(bash_guard 'bash -c "/usr/bin/sudo ls"')" "2"
+check "bash-guard: pkexec" "$(bash_guard 'true && pkexec ls')" "2"
+check "bash-guard: AUR helper" "$(bash_guard 'paru -Syu')" "2"
 check "bash-guard: write to a lockfile" "$(bash_guard 'echo x > package-lock.json')" "2"
+check "bash-guard: write to a migration" "$(bash_guard 'echo x > migrations/001.sql')" "2"
+check "bash-guard: read migration redirecting elsewhere" "$(bash_guard 'grep foo migrations/001.sql > /tmp/out')" "0"
 check "bash-guard: find -delete" "$(bash_guard 'find . -name x -delete')" "2"
 check "bash-guard: reviewer writes" "$(bash_guard 'echo x > a.txt' reviewer)" "2"
 check "bash-guard: reviewer reads" "$(bash_guard 'git diff HEAD' reviewer)" "0"
@@ -120,6 +136,9 @@ check "bash-guard: reviewer reads" "$(bash_guard 'git diff HEAD' reviewer)" "0"
 write_guard() { event PreToolUse "$(jq -cn --arg c "$(printf '*** Begin Patch\n*** %s: %s\n+x\n*** End Patch\n' "$1" "$2")" '{tool_name:"apply_patch",tool_input:{command:$c}}')" | "$hooks/write-guard.sh" 2>"$scratch/write.err"; echo $?; }
 check "write-guard: .env" "$(write_guard 'Update File' .env)" "2"
 check "write-guard: .env.example" "$(write_guard 'Update File' .env.example)" "0"
+check "write-guard: service account json" "$(write_guard 'Add File' service-account.json)" "2"
+check "write-guard: ~/.ssh key" "$(write_guard 'Add File' '~/.ssh/id_ed25519')" "2"
+check "write-guard: auth markdown skips security.md" "$(write_guard 'Add File' docs/auth-notes.md)" "0"
 check "write-guard: first .tsx patch gets the rules" "$(write_guard 'Add File' src/App.tsx)" "2"
 check "write-guard: rules text delivered" "$(has "$scratch/write.err" '# React')" "yes"
 check "write-guard: second .tsx patch" "$(write_guard 'Update File' src/App.tsx)" "0"
@@ -149,6 +168,66 @@ check "stop-check blocks a double cast" "$(has "$scratch/stop.err" 'input as unk
 printf 2 >"$TMPDIR/codex-stop-blocks-v"
 event Stop '{"stop_hook_active":true,"last_assistant_message":"done"}' | "$hooks/stop-check.sh" >"$scratch/stop.out" 2>/dev/null
 check "stop-check warns when the last fix is unchecked" "$(jq -r .systemMessage "$scratch/stop.out" | grep -c 'not re-checked')" "1"
+
+# Test files do not trip the non-test bloat budget.
+event UserPromptSubmit '{"prompt":"add tests"}' | "$hooks/turn-start.sh"
+seq 1 200 | sed 's/^/export const t/; s/$/ = 1/' >"$repo/src/big.test.ts"
+event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
+check "stop-check excludes test files from bloat budget" "$?" "0"
+rm -f "$repo/src/big.test.ts"
+
+# Net-negative refactors do not trip line_budget.
+seq 1 220 | sed 's/^/export const old/; s/$/ = 1/' >"$repo/src/shrink.ts"
+git -C "$repo" add src/shrink.ts
+git -C "$repo" -c user.name=v -c user.email=v@v -c commit.gpgsign=false commit -qm shrink-base
+event UserPromptSubmit '{"prompt":"simplify"}' | "$hooks/turn-start.sh"
+seq 1 160 | sed 's/^/export const clean/; s/$/ = 1/' >"$repo/src/shrink.ts"
+event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
+check "stop-check allows net-negative refactor over 150 added lines" "$?" "0"
+git -C "$repo" checkout -- src/shrink.ts
+
+# Multi-turn slop isolation + POSIX octal em-dash + tightened narrating comment checks.
+printf 'export const keep = 1;\n' >"$repo/src/tracked.ts"
+git -C "$repo" add src/tracked.ts
+git -C "$repo" -c user.name=v -c user.email=v@v -c commit.gpgsign=false commit -qm tracked
+event UserPromptSubmit '{"prompt":"turn 1"}' | "$hooks/turn-start.sh"
+printf 'export const x = input as unknown as User;\n' >>"$repo/src/tracked.ts"
+event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
+check "turn 1 catches cast in tracked file" "$?" "2"
+event Stop '{"stop_hook_active":true}' | "$hooks/stop-check.sh" 2>/dev/null
+check "turn 1 ends cleanly" "$?" "0"
+event UserPromptSubmit '{"prompt":"turn 2"}' | "$hooks/turn-start.sh"
+printf '// Fixed header height\nexport const label = "\303\227";\n' >>"$repo/src/tracked.ts"
+event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
+check "turn 2 ignores prior cast and valid UI copy/comment" "$?" "0"
+event UserPromptSubmit '{"prompt":"turn 3"}' | "$hooks/turn-start.sh"
+printf '// AI dash \342\200\224 slop\n' >>"$repo/src/tracked.ts"
+event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
+check "stop-check catches AI em-dash in code" "$?" "2"
+event Stop '{"stop_hook_active":true}' | "$hooks/stop-check.sh" 2>/dev/null
+
+# Project-reference tsconfig ("files": []) invokes tsc -p <ref> --noEmit, never tsc -b --noEmit.
+mkdir -p "$repo/node_modules/.bin"
+cat >"$repo/node_modules/.bin/tsc" <<'EOF'
+#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "-b" ]; then
+    echo "error TS5094: Compiler option '--noEmit' may not be used with '--build'."
+    exit 1
+  fi
+done
+exit 0
+EOF
+chmod +x "$repo/node_modules/.bin/tsc"
+printf 'node_modules\n' >"$repo/.gitignore"
+printf '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}\n' >"$repo/tsconfig.json"
+printf '{}\n' >"$repo/tsconfig.app.json"
+event UserPromptSubmit '{"prompt":"check refs"}' | "$hooks/turn-start.sh"
+printf 'export const ok = 1;\n' >"$repo/src/ref.ts"
+event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
+check "stop-check checks tsconfig references without tsc -b --noEmit" "$?" "0"
+rm -rf "$repo/node_modules" "$repo/tsconfig.json" "$repo/tsconfig.app.json" "$repo/.gitignore"
+
 (cd "$repo" && "$hooks/stack-rules.sh") >"$scratch/stacks.out"
 mkdir -p "$codex_home/context"
 printf 'app context line\n' >"$codex_home/context/app.md"
@@ -156,13 +235,31 @@ event SessionStart '{"source":"startup"}' | (cd "$repo" && "$hooks/session-conte
 check "session-context injects the repo's context file" "$(has "$scratch/context.out" 'app context line')" "yes"
 event SessionStart '{"source":"compact"}' | (cd "$repo" && "$hooks/session-context.sh") >"$scratch/compact.out"
 check "session-context gives git state after a compaction" "$(has "$scratch/compact.out" '?? src/')" "yes"
+check "session-context preserves invariants on compaction" "$(has "$scratch/compact.out" 'invariant')" "yes"
 check "session-context gives no git state at startup" "$(has "$scratch/context.out" 'Git state now')" "no"
 check "stack-rules stays quiet for plain React" "$(wc -c <"$scratch/stacks.out" | tr -d ' ')" "0"
+
+# Pure React Native excludes web DOM rules; web repos include them; monorepos discover sibling + nested Cargo workspaces.
+rn_only="$scratch/rn-only"
+mkdir -p "$rn_only"
+printf '{"dependencies":{"react-native":"0.82.0"}}\n' >"$rn_only/package.json"
+check "stack-rules excludes web DOM rules on pure React Native" "$((cd "$rn_only" && "$hooks/stack-rules.sh") | grep -cE '^# (Accessibility|Web platform)')" "0"
+mono="$scratch/mono"
+mkdir -p "$mono/apps/web" "$mono/packages/api" "$mono/services"
+git -C "$mono" init -q
+printf '{"dependencies":{"next":"16.0.0"}}\n' >"$mono/apps/web/package.json"
+printf '{"dependencies":{"@nestjs/core":"11.0.0"}}\n' >"$mono/packages/api/package.json"
+git -C "$mono" add -A
+check "stack-rules loads web DOM rules on Next.js" "$((cd "$mono/apps/web" && "$hooks/stack-rules.sh") | grep -cE '^# (Accessibility|Web platform)')" "2"
+check "stack-rules finds sibling package from subdir" "$((cd "$mono/apps/web" && "$hooks/stack-rules.sh") | grep -c '^# NestJS')" "1"
 # `stack-rules.sh` reads Cargo.toml through cargo, so this needs a machine with Rust.
 if cargo --version >/dev/null 2>&1; then
   cargo new -q --vcs none "$scratch/rust-app" && printf 'tokio = "1"\n' >>"$scratch/rust-app/Cargo.toml"
   (cd "$scratch/rust-app" && "$hooks/stack-rules.sh") >"$scratch/crate-stacks.out"
   check "stack-rules picks tokio from Cargo.toml" "$(has "$scratch/crate-stacks.out" '# Tokio')" "yes"
+  cargo new -q --vcs none "$mono/services/worker" && printf 'axum = "0.8"\n' >>"$mono/services/worker/Cargo.toml"
+  git -C "$mono" add services/worker/Cargo.toml
+  check "stack-rules picks nested Cargo.toml in polyglot repo" "$((cd "$mono/apps/web" && "$hooks/stack-rules.sh") | grep -c '^# Axum')" "1"
 fi
 event SessionEnd '{"reason":"other"}' | "$hooks/session-end.sh"
 check "session-end clears temp files" "$(ls "$TMPDIR" | grep -c -- '-v$')" "0"

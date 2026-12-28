@@ -10,7 +10,7 @@ You were given a revision range and, possibly, requirements. Scope is exactly `g
 
 Collect candidates in these categories and no others:
 
-- bug: logic the diff gets wrong. A concrete input or state produces a wrong result, a crash, an unhandled null, empty, loading, or error state, a race, an off-by-one, zero or the last item, rounding, time zones, wrong async ordering, a fix made in one caller while the shared code stays broken.
+- bug: logic the diff gets wrong. A concrete input or state produces a wrong result, a crash, an unhandled null, empty, loading, or error state, a silent fallback (`?? ''`, `|| []`, or optional chaining on non-optional data) that masks a broken invariant, a race, an off-by-one, zero or the last item, rounding, time zones, wrong async ordering, a fix made in one caller while the shared code stays broken.
 - incomplete: a contract changed in one place and not in a consumer; a half-finished change; leftover debug output or commented-out code; a phase claimed done that is not.
 - security: unvalidated input or a missing authorization check at a boundary the diff touches; a secret, stack trace, or internal path crossing to a client; SQL, shell, or HTML built from input.
 - rule: a sentence from AGENTS.md, a matching rule file, or the framework rules that the diff plainly violates. Quote the sentence. A sentence about layout, import order, naming, or comment and JSDoc format is never a `rule` finding; a required JSDoc that is missing is.

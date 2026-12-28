@@ -26,7 +26,7 @@
     "PostToolUse": [
       {
         "matcher": "^apply_patch$",
-        "hooks": [{ "type": "command", "command": "~/.codex/hooks/post-edit-check.sh --record-only", "timeout": 120 }]
+        "hooks": [{ "type": "command", "command": "~/.codex/hooks/post-edit-check.sh --record-only", "timeout": 5 }]
       }
     ],
     "Stop": [

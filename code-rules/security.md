@@ -1,7 +1,7 @@
 ---
 paths:
-  - "**/*{[Aa]uth,[Ss]ession,[Tt]oken,[Cc]ookie,[Ll]ogin,[Ss]ign[Ii]n,[Jj][Ww][Tt],[Pp]assword,[Cc]redential,[Mm]iddleware,[Gg]uard,[Pp]roxy,[Pp]asskey,[Ww]eb[Aa]uthn}*"
-  - "**/*{[Aa]uth,[Ss]ession,[Tt]oken,[Cc]ookie,[Ll]ogin,[Ss]ign[Ii]n,[Jj][Ww][Tt],[Pp]assword,[Cc]redential,[Mm]iddleware,[Gg]uard,[Pp]roxy,[Pp]asskey,[Ww]eb[Aa]uthn}*/**"
+  - "**/*{[Aa]uth,[Ss]ession,[Tt]oken,[Cc]ookie,[Ll]ogin,[Ss]ign[Ii]n,[Ss]ign[Uu]p,[Oo][Aa]uth,[Cc][Ss][Rr][Ff],[Rr][Bb][Aa][Cc],[Ww]ebhook,[Cc]rypto,[Jj][Ww][Tt],[Pp]assword,[Cc]redential,[Mm]iddleware,[Gg]uard,[Pp]roxy,[Pp]asskey,[Ww]eb[Aa]uthn}*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,rs}"
+  - "**/*{[Aa]uth,[Ss]ession,[Tt]oken,[Cc]ookie,[Ll]ogin,[Ss]ign[Ii]n,[Ss]ign[Uu]p,[Oo][Aa]uth,[Cc][Ss][Rr][Ff],[Rr][Bb][Aa][Cc],[Ww]ebhook,[Cc]rypto,[Jj][Ww][Tt],[Pp]assword,[Cc]redential,[Mm]iddleware,[Gg]uard,[Pp]roxy,[Pp]asskey,[Ww]eb[Aa]uthn}*/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,rs}"
 ---
 
 # Security (auth, sessions, tokens)

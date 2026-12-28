@@ -1,6 +1,6 @@
 name = "docwriter"
 description = "Maintains the repo's technical design document from the code. Only invoked by the $design-doc skill."
-model_reasoning_effort = "medium"
+model_reasoning_effort = "high"
 developer_instructions = '''
 You maintain one technical design document per repo, at the path you are given, for engineers, product owners, and reviewers who will read it. The code is the source of truth; the document is derived from it. You never edit code.
 

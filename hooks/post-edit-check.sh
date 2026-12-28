@@ -11,25 +11,44 @@
 # To add a language: one case branch below, plus one in stop-check.sh.
 set -u
 
-input=$(cat)
-session_id=$(jq -r '.session_id // empty' <<<"$input")
-[ -n "$session_id" ] || exit 0
+file_path=""
+if [ "${1:-}" = "--file" ]; then
+  file_path="${2:-}"
+  [ -n "$file_path" ] || exit 0
+else
+  input=$(cat)
+  session_id=""
+  cwd=""
+  patch_cmd=""
+  {
+    IFS= read -r -d '' session_id || true
+    IFS= read -r -d '' cwd || true
+    IFS= read -r -d '' patch_cmd || true
+    IFS= read -r -d '' file_path || true
+  } < <(jq -j '[
+    (.session_id // ""),
+    (.cwd // ""),
+    (.tool_input.command // ""),
+    (.tool_input.file_path // "")
+  ] | map(tostring + "\u0000") | add' <<<"$input" 2>/dev/null || true)
+  [ -n "$session_id" ] || exit 0
 
-if [ "${1:-}" = "--record-only" ]; then
-  cwd=$(jq -r '.cwd // empty' <<<"$input")
-  # apply_patch names each file on a `*** Add File:`, `*** Update File:`, `*** Delete File:` or `*** Move to:` line, relative to the session cwd.
-  jq -r '.tool_input.command // empty' <<<"$input" | sed -nE 's/^\*\*\* (Add File|Update File|Delete File|Move to): (.*)$/\2/p' | while IFS= read -r path; do
-    case "$path" in
-      /*) ;;
-      *) path="$cwd/$path" ;;
-    esac
-    printf '%s\n' "$path" >>"${TMPDIR:-/tmp}/codex-edits-${session_id}"
-  done
-  exit 0
+  if [ "${1:-}" = "--record-only" ]; then
+    # apply_patch names each file on a `*** Add File:`, `*** Update File:`, `*** Delete File:` or `*** Move to:` line, relative to the session cwd.
+    printf '%s\n' "$patch_cmd" | sed -nE 's/^\*\*\* (Add File|Update File|Delete File|Move to): (.*)$/\2/p' | while IFS= read -r path; do
+      path="${path#file://}"
+      case "$path" in
+        /*) ;;
+        "~" | "~/"*) path="$HOME${path#\~}" ;;
+        *) path="$cwd/$path" ;;
+      esac
+      printf '%s\n' "$path" >>"${TMPDIR:-/tmp}/codex-edits-${session_id}"
+    done
+    exit 0
+  fi
+
+  [ -n "$file_path" ] || exit 0
 fi
-
-file_path=$(jq -r '.tool_input.file_path // empty' <<<"$input")
-[ -n "$file_path" ] || exit 0
 case "${file_path##*.}" in
   ts | tsx | mts | cts | js | jsx | mjs | cjs) family="js" ;;
   rs) family="rust" ;;

@@ -8,6 +8,7 @@ paths:
 The repo's existing way of doing each of these wins; these apply where it has none.
 
 - Never bypass an error with `any`, a type assertion, or `!`; fix the data flow. `!` only where the value is provably present on that line. An unavoidable suppression is `@ts-expect-error` with the reason on the same line.
+- Never mask a missing required value or broken invariant with silent fallback defaults (`?? ''`, `|| []`, or optional chaining on non-optional data); fail explicitly at the boundary.
 - Data from outside the process (responses, params, storage, `JSON.parse`) is `unknown` until the repo's validator parses it, and its type is inferred from that schema, never declared twice. With no validator, a type guard at the boundary; a schema library enters only through the plan.
 - Narrow with type guards and discriminated unions. A `switch` over a union is exhaustive: `default` assigns the value to `never`.
 - Model states so invalid ones cannot be written: a union keyed on `status`, not a bag of optional fields and booleans.

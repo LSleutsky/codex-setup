@@ -43,7 +43,7 @@ herdr integration status | grep codex  # current
 
 Writes to `~/.codex` and `~/.agents/skills`.
 
-- Replaces `AGENTS.md`, `hooks/`, `code-rules/`, `stacks/`, `bin/codex`, `rules/setup.rules`, its own entries in `hooks.json`, and every skill and agent that exists in this repo. A skill or agent deleted here is deleted there on the next run.
+- Replaces `AGENTS.md`, `code-rules/`, `stacks/`, `bin/codex`, `rules/setup.rules`, its own entries in `hooks.json`, and every hook script, skill, and agent that exists in this repo. A hook, skill, or agent deleted here is deleted there on the next run; hook scripts other tools placed in `~/.codex/hooks/` are kept.
 - In `config.toml`, replaces `approval_policy`, `default_permissions`, `[history]`, `[permissions.setup]`, `[permissions.setup.filesystem]`, and `[permissions.setup.filesystem.":workspace_roots"]`. It removes `sandbox_mode` and `[sandbox_workspace_write]`, since Codex does not combine them with `default_permissions`. Codex checks the merged file before anything is written; a file it rejects stops the run with nothing changed.
 - Links `~/.local/bin/codex` to the launcher when nothing is there. If your terminal would still start codex without the launcher, it prints the `PATH` line to add and exits 1.
 - Never touches hooks other tools added, `context/`, `worklogs/`, `docs/`, other skills and agents, `rules/default.rules` (where Codex saves "always allow" approvals), auth, sessions, or any other `config.toml` key.
@@ -53,7 +53,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 
 - `AGENTS.md`: every session. The working agreement.
 - `code-rules/*.md`: on the first patch this session, and the first after a compaction, to a file their `paths` globs match. `hooks/write-guard.sh` refuses that patch once with the rule text, and Codex rewrites the patch under the rule. Codex has no path-scoped instructions, so the hook does what Claude's `paths` frontmatter does.
-- `stacks/*.md`: at session start, chosen from `package.json` and `Cargo.toml` dependencies, every workspace in a monorepo.
+- `stacks/*.md`: at session start, chosen from `package.json` and `Cargo.toml` dependencies across every tracked workspace in a monorepo (including web `accessibility` and `web-platform` rules only when web UI dependencies are present, never on pure React Native).
 - `~/.codex/context/<repo>.md`: at session start, written by `$map` and `$note`.
 - Skills: only when you type `$<name>`. Every skill is `allow_implicit_invocation: false`.
 - Agents: when a skill or you name one. `explorer`, `runner`, `researcher`, `reviewer`, `architect`, `docwriter`, `pr-writer`.
@@ -61,20 +61,21 @@ Writes to `~/.codex` and `~/.agents/skills`.
 ## Hooks
 
 - **Session start:** inject the repo's context file and its framework rules. After a compaction, also inject the real git state and the instruction to ask about missing details, never reconstruct them.
-- **Each prompt:** snapshot the repo and record whether the prompt asks for a migration.
+- **Each prompt:** snapshot the repo's uncommitted state and baseline diff, and record whether the prompt asks for a migration.
 - **Before a patch** (`write-guard.sh`):
-  - Blocks env files, lockfiles, `.git/`, and the installed setup.
+  - Blocks env and credential files, lockfiles, `.git/`, and the installed setup.
   - Blocks a migration unless this turn's prompt asks for one.
   - Blocks any patch from a read-only agent.
   - Delivers the rule files as described above.
 - **Before a shell command** (`bash-guard.sh`):
   - Blocks any use of env and credential files.
-  - Blocks staging, stashing, committing, merging, pulling, and pushing, in any form.
-  - Blocks shell writes to lockfiles, migrations, `.git/`, and Codex config.
+  - Blocks staging, stashing, committing, merging (`git` and wrapped `gh pr merge`), pulling, and pushing, in any form.
+  - Blocks privilege escalation (`sudo`, `pkexec`, `su`, `doas`, `run0`, `passwd`, `chsh`) and AUR helpers (`paru`, `yay`).
+  - Blocks shell writes to lockfiles, migrations, `.git/`, and Codex config (without blocking read-only redirects elsewhere).
   - Blocks `find -delete` and `git checkout <ref> -- <path>`.
   - Blocks shell writes by the read-only agents.
 - **After a patch:** record the files it touched.
-- **Turn end** (`stop-check.sh`): lint, format, and typecheck everything the turn changed, by patch or shell (rustfmt and clippy for Rust). Holds the turn to 150 added lines, 8 files, and fewer than 3 new files. Scans added lines for non-ASCII, empty catches, debug output, suppressions, `any`, `as unknown as`, focused or skipped tests, narrating comments, commented-out code, new `TODO`, `FIXME`, or `XXX`, `todo!` or `unimplemented!`, Tailwind classes removed in v4, and removed assertions. A failure blocks the stop and comes back as the next prompt, at most twice a turn; after that you get a warning that the last fix was not re-checked.
+- **Turn end** (`stop-check.sh`): holds the turn to 150 added non-test lines on net-positive turns, 8 files, and fewer than 3 new files. Scans only lines added in this turn (before formatting) for AI punctuation in code or non-ASCII in prose, empty catches, debug output, suppressions, `any`, `as unknown as`, focused or skipped tests, narrating comments, commented-out code, new `TODO`, `FIXME`, or `XXX`, `todo!` or `unimplemented!`, Tailwind classes removed in v4, and removed assertions. Then formats, lints, and typechecks everything the turn changed (scoped per changed package/crate, expanding `tsconfig.json` project references). A failure blocks the stop and comes back as the next prompt, at most twice a turn; after that you get a warning that the last fix was not re-checked.
 - **Session end:** delete the per-session temp files.
 
 ## Permissions
@@ -83,15 +84,15 @@ Writes to `~/.codex` and `~/.agents/skills`.
   - Writes go to the workspace and to `context/`, `worklogs/`, and `docs/`. Codex asks before anything else.
   - Reads of env files, keys, and credential files are denied. Example env files stay readable.
 - `bin/codex` is a launcher that runs in front of the real codex. Codex's own wildcard rules stop it from starting when any folder in the workspace is unreadable, so on Linux the launcher finds the secret files under the launch and home directories and denies each by exact path. macOS keeps the wildcards, which need no search there.
-  - A secret file created after launch is not in the list until codex restarts. The hooks still refuse commands that name one, except `*.key` files.
+  - A secret file created after launch is not in the list until codex restarts. The hooks still refuse commands that name one.
   - `node_modules` and certificate files without a private key are not denied.
   - Codex accepts about 1000 denied files, and cannot deny one whose path has `*`, `?` or `[` next to an unreadable folder. The launcher prints a line when it leaves a file out.
-  - In a folder you cannot write to, such as `/`, the session is read-only.
+  - In a folder you cannot write to, such as `/`, the session is read-only on both Linux and macOS.
   - Codex started without the launcher, such as by an editor extension, has only the fixed paths in `config.toml` and the hooks.
 - To let Codex write another folder on this machine (a sibling repo, a handoff folder), add `"<path>" = true` under `[permissions.setup.workspace_roots]` in `~/.codex/config.toml`. The installer keeps it.
 - `rules/setup.rules`:
   - `forbidden`: `git add`, `stage`, `rm`, `mv`, `stash`, `commit`, `push`, and `gh pr merge`.
-  - `prompt`: dependency installs and publishes, `rm -r`, `git reset`, `clean`, `restore`, `rebase`, `git checkout --` and `.`, `git branch -D`, and `git tag -d`.
+  - `prompt`: dependency installs and publishes (`npm`, `pnpm`, `yarn`, `bun`, `vp`, `pip`, `uv`, `poetry`, `cargo`, `go`), `rm -r`, `git reset`, `clean`, `restore`, `rebase`, `git checkout --` and `.`, `git branch -D`, and `git tag -d`.
 
 ## Different from the Claude setup, because Codex differs
 

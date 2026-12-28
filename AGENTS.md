@@ -15,12 +15,12 @@ The deliverable is the smallest change that does exactly what was asked and is v
 
 ## Workflow
 
-- Plan first when the change spans several files or the approach is uncertain; skip it when the diff fits in one sentence. A plan names each file with its expected changed lines, every new file, dependency, or pattern with its reason, and ends with `Not doing:`.
+- Plan first when the change spans several files or the approach is uncertain; skip it when the diff fits in one sentence. A plan names each file with its expected changed lines, every new file, dependency, or pattern with its reason, any key invariants for stateful, concurrent, or non-trivial logic, and ends with `Not doing:`.
 - Phases are vertical slices that leave the build green, under about 150 changed lines each. A required refactor is its own phase. Work that merges as separate changes is planned as separate pull requests.
 - After each phase: read `git diff` and delete every line the task did not need, call out any touched file not in the plan, verify, reply with one commit message for the user to commit, stop.
 - Commit message: one line, `type(scope): what changed`, imperative, under 100 characters, no period, no body, ending with the ticket id when known: `fix(auth): refresh token before expiry (ABC-123)`. A message that needs "and" covers two changes.
 - Ask before renaming, moving, or deleting a file. Snapshots, fixtures, and generated files change only when the task requires it.
-- Protect the context window: check size before reading, search before opening, read only the part you need, never print a whole folder. Spawn these agents by name and wait for the result: `explorer` reads other repos and does any search here that would take more than two or three greps, `runner` runs lint, typecheck, tests, builds, and anything else with long output, `researcher` fetches facts not in the repo. Do the rest yourself.
+- Protect the context window: check size before reading, search before opening, read only the part you need, never print a whole folder. Spawn these agents by name and wait for the result: `explorer` reads other repos and handles broad multi-hop discovery across unfamiliar modules, `runner` runs tests, builds, and anything else with long output, `researcher` fetches facts not in the repo. Do targeted lookups and the rest yourself.
 - Spawn every agent with `fork_turns` set to `"none"`, or `fork_context` left false where the tool has that instead. The default can copy this whole conversation into the agent. The agent sees only your message, so put the question or commands, the paths, and the repo directory in it.
 
 ## Verification
@@ -36,7 +36,7 @@ The deliverable is the smallest change that does exactly what was asked and is v
 - Readable over compact: split a line that needs a second read into named steps. Match the file you are in. Names carry meaning (`minWithdrawalAmount`, not `min`).
 - Before changing a shared function, type, or export, grep every caller and update each one it breaks.
 - Replace, do not deprecate, except in published packages: deprecate in a minor, remove in the next major. Code you move or merge keeps its error handling and validation.
-- No silent failures: every catch handles or rethrows. Expected failures are explicit states, using the repo's error types. User-facing errors say what to do, not what broke inside.
+- No silent failures or silent fallbacks: every catch handles or rethrows, and never mask a missing required value or broken invariant with `?? ''`, `|| []`, or optional chaining on non-optional data. Expected failures are explicit states, using the repo's error types. User-facing errors say what to do, not what broke inside.
 - No N+1, accidental O(n^2), refetch of data in hand, unbounded lists, or long main-thread work during interaction. Optimize further only with a profile.
 - Use the lockfile's package manager. Install only what the plan names.
 - Comments: rare, one sentence, why not what, identifiers in backticks. Never about the task or what the code used to do. Keep existing intentional logging.
@@ -60,4 +60,4 @@ The deliverable is the smallest change that does exactly what was asked and is v
 - Answer first, in the fewest lines that carry it. No preamble, no unrequested options, no closing summary.
 - After a change: file names with one line each, then the commit message. No file contents or diffs.
 - ASCII only in prose, code, comments, and commit messages, unless the code processes other characters. Code references in backticks; fenced blocks carry a language tag.
-- When compacting, preserve verbatim: the approved plan and current phase, modified files, decisions with reasons, the ticket id, verification results, and open items.
+- When compacting, preserve verbatim: the approved plan and current phase, invariants, modified files, decisions with reasons, the ticket id, verification results, and open items.

@@ -15,9 +15,9 @@ block() {
   exit 2
 }
 
-# Resolve a leading `~`, `.` and `..` as text, since the file may not exist yet.
+# Resolve `file://`, leading `~`, `.` and `..` as text, since the file may not exist yet.
 normalize() {
-  local path="$1"
+  local path="${1#file://}"
   case "$path" in
     "~" | "~/"*) path="$HOME${path#\~}" ;;
   esac
@@ -39,10 +39,22 @@ normalize() {
 
 command -v jq >/dev/null 2>&1 || block "jq is missing, so the write guard cannot check this write. Install jq."
 input=$(cat)
-patch=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null) || block "the hook input is not valid JSON."
-session_id=$(jq -r '.session_id // empty' <<<"$input")
-agent_type=$(jq -r '.agent_type // empty' <<<"$input")
-project_dir=$(jq -r '.cwd // empty' <<<"$input")
+jq -e . >/dev/null 2>&1 <<<"$input" || block "the hook input is not valid JSON."
+patch=""
+session_id=""
+agent_type=""
+project_dir=""
+{
+  IFS= read -r -d '' patch || true
+  IFS= read -r -d '' session_id || true
+  IFS= read -r -d '' agent_type || true
+  IFS= read -r -d '' project_dir || true
+} < <(jq -j '[
+  (.tool_input.command // ""),
+  (.session_id // ""),
+  (.agent_type // ""),
+  (.cwd // "")
+] | map(tostring + "\u0000") | add' <<<"$input" 2>/dev/null || true)
 [ -n "$patch" ] && [ -n "$project_dir" ] || block "the hook input has no patch or working directory."
 
 case "$agent_type" in
@@ -57,8 +69,9 @@ rules_due=()
 
 # apply_patch names each file on a `*** Add File:`, `*** Update File:`, `*** Delete File:` or `*** Move to:` line, relative to the session cwd.
 while IFS= read -r file_path; do
+  file_path="${file_path#file://}"
   case "$file_path" in
-    /*) ;;
+    /* | "~" | "~/"*) ;;
     *) file_path="$project_dir/$file_path" ;;
   esac
   file_path=$(normalize "$file_path")
@@ -67,9 +80,11 @@ while IFS= read -r file_path; do
   case "$(basename "$file_path")" in
     .env.example | .env.sample | .env.template) ;;
     .env | .env.*) block "$file_path is an environment file. Say what must change and why, then stop; the user edits it." ;;
+    .npmrc | .netrc | .envrc | .envrc.* | .git-credentials | .pypirc | .pgpass | .my.cnf | *.pem | *.key | *.p12 | *.pfx | *.jks | *.keystore | id_rsa* | id_ed25519* | id_ecdsa* | id_dsa* | *service-account*.json) block "$file_path is a credential file and stays out of the session. Ask the user." ;;
     package-lock.json | pnpm-lock.yaml | yarn.lock | bun.lock | bun.lockb | Cargo.lock | go.sum | uv.lock | poetry.lock) block "$file_path is a lockfile. It changes only through the package manager; say what must change and stop." ;;
   esac
   case "$file_path" in
+    "$HOME"/.ssh/* | "$HOME"/.aws/* | "$HOME"/.config/gh/hosts.yml | "$HOME"/.docker/config.json | "$HOME"/.kube/config) block "$file_path is a credential file and stays out of the session. Ask the user." ;;
     */.git/*) block "$file_path is inside .git. Say what must change and stop." ;;
     "$setup_home"/context/* | "$setup_home"/worklogs/* | "$setup_home"/docs/*) ;;
     "$setup_home"/* | "$HOME"/.agents/skills/*) block "$file_path is part of the installed setup, which the next install.sh overwrites. Say what must change in the setup repo and stop." ;;

@@ -23,9 +23,28 @@ backups="$HOME/.codex-setup-backups"
 manifest="$target/.codex-setup-manifest"
 
 command -v jq >/dev/null 2>&1 || { echo "jq is required. Install it and rerun." >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "git is required. Install it and rerun." >&2; exit 1; }
 command -v codex >/dev/null 2>&1 || { echo "codex is not on PATH. Install Codex and rerun." >&2; exit 1; }
 
-mkdir -p "$target/context" "$target/worklogs" "$target/docs" "$target/rules" "$target/agents" "$skills_dir" "$backups"
+resolve_link() {
+  local p="$1"
+  if readlink -f "$p" >/dev/null 2>&1; then
+    readlink -f "$p"
+    return
+  fi
+  local dir link
+  while [ -L "$p" ]; do
+    dir=$(cd -P "$(dirname "$p")" && pwd)
+    link=$(readlink "$p")
+    case "$link" in
+      /*) p="$link" ;;
+      *) p="$dir/$link" ;;
+    esac
+  done
+  printf '%s/%s\n' "$(cd -P "$(dirname "$p")" && pwd)" "$(basename "$p")"
+}
+
+mkdir -p "$target/context" "$target/worklogs" "$target/docs" "$target/rules" "$target/agents" "$target/hooks" "$skills_dir" "$backups"
 
 # config.toml is merged and checked by Codex before anything is replaced, so a merge Codex rejects stops the run with the setup untouched.
 # Root keys must precede every table, so the result is: this repo's root keys, the existing root keys, the existing tables, this repo's tables.
@@ -48,7 +67,8 @@ merged_config=$(
         path="${line#\"~/}"
         path="$HOME/${path%\" = \"deny\"}"
         if [ -L "$path" ]; then
-          line="\"$(readlink -f "$path")\" = \"deny\""
+          resolved=$(resolve_link "$path" 2>/dev/null || true)
+          [ -n "$resolved" ] && line="\"$resolved\" = \"deny\""
         fi
         ;;
     esac
@@ -75,35 +95,35 @@ merged_hooks=$(jq --argjson existing "$existing_hooks" '
   | reduce ($others | to_entries[]) as $event (.; .hooks[$event.key] += $event.value)' "$repo_dir/hooks.json") ||
   { echo "$target/hooks.json could not be merged. Fix or remove it and rerun; nothing was changed." >&2; exit 1; }
 
-# Omarchy links AGENTS.md to the file every agent shares; cp would write through the link and overwrite that file.
-if [ -L "$target/AGENTS.md" ] && [ "$target/AGENTS.md" -ef "$HOME/.agents/AGENTS.md" ]; then
-  rm -f "$target/AGENTS.md"
-fi
+# Omarchy links AGENTS.md to the file every agent shares; cp would write through a link and overwrite its target.
+[ ! -L "$target/AGENTS.md" ] || rm -f "$target/AGENTS.md"
 
-backup="$backups/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$backup"
+backup=$(mktemp -d "$backups/$(date +%Y%m%d-%H%M%S).XXXXXX")
 for owned in AGENTS.md config.toml hooks.json hooks code-rules stacks agents rules/setup.rules; do
-  [ ! -e "$target/$owned" ] || cp -R "$target/$owned" "$backup/"
+  [ ! -e "$target/$owned" ] || cp -RP "$target/$owned" "$backup/"
 done
-cp -R "$skills_dir" "$backup/agents-skills"
+cp -RP "$skills_dir" "$backup/agents-skills"
 find "$backups" -mindepth 1 -maxdepth 1 -type d | sort -r | tail -n +6 | while IFS= read -r old_backup; do
   rm -rf "$old_backup"
 done
 
-# Remove what the last run installed, so a skill or agent deleted from this repo is deleted here too.
+# Remove what the last run installed, so a skill, agent, or hook deleted from this repo is deleted here too.
 if [ -f "$manifest" ]; then
   while IFS= read -r owned; do
     case "$owned" in
-      *..*) ;;
+      *..* | skills/*/*) ;;
       skills/?*) rm -rf "${skills_dir:?}/${owned#skills/}" ;;
-      agents/?*.toml) rm -f "${target:?}/$owned" ;;
+      agents/?*.toml | hooks/?*.sh) rm -f "${target:?}/$owned" ;;
     esac
   done <"$manifest"
 fi
 
-rm -rf "$target/hooks" "$target/code-rules" "$target/stacks"
-cp -R "$repo_dir/hooks" "$repo_dir/code-rules" "$repo_dir/stacks" "$target/"
+rm -rf "$target/code-rules" "$target/stacks"
+mkdir -p "$target/hooks" "$target/code-rules" "$target/stacks"
+cp "$repo_dir"/hooks/*.sh "$target/hooks/"
 chmod +x "$target"/hooks/*.sh
+cp "$repo_dir"/code-rules/*.md "$target/code-rules/"
+cp "$repo_dir"/stacks/*.md "$target/stacks/"
 cp "$repo_dir/setup.rules" "$target/rules/setup.rules"
 printf '%s\n' "$merged_hooks" >"$target/hooks.json"
 mkdir -p "$target/bin" "$HOME/.local/bin"
@@ -117,7 +137,11 @@ fi
 cp "$repo_dir/AGENTS.md" "$target/AGENTS.md"
 
 : >"$manifest.tmp"
+for hook_file in "$repo_dir"/hooks/*.sh; do
+  echo "hooks/$(basename "$hook_file")" >>"$manifest.tmp"
+done
 for skill_dir in "$repo_dir"/skills/*/; do
+  skill_dir="${skill_dir%/}"
   skill_name=$(basename "$skill_dir")
   rm -rf "${skills_dir:?}/$skill_name"
   mkdir -p "$skills_dir/$skill_name/agents"
@@ -133,6 +157,7 @@ done
 mv "$manifest.tmp" "$manifest"
 
 printf '%s\n' "$merged_config" >"$target/config.toml.tmp"
+chmod 600 "$target/config.toml.tmp"
 mv "$target/config.toml.tmp" "$target/config.toml"
 
 echo "installed into $target and $skills_dir (backup: $backup)"

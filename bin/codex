@@ -11,7 +11,10 @@ set -u
 
 secret_names=(
   .env .env.local .env.development .env.development.local .env.production .env.production.local
-  .env.test .env.test.local .env.staging .envrc .npmrc .netrc '*.pem' '*.key' '*.p12' 'id_rsa*' 'id_ed25519*'
+  .env.test .env.test.local .env.staging .env.staging.local
+  .envrc '.envrc.*' .npmrc .netrc .pypirc .pgpass .my.cnf
+  '*.pem' '*.key' '*.p12' '*.pfx' '*.jks' '*.keystore'
+  'id_rsa*' 'id_ed25519*' 'id_ecdsa*' 'id_dsa*' '*service-account*.json'
 )
 # Codex 0.180 fails with "Argument list too long" somewhere between 1000 and 3000 denied paths.
 max_denied=1000
@@ -48,20 +51,7 @@ start_codex() {
     -c "permissions.setup.filesystem={$1}" "${@:2}"
 }
 
-denied=""
-if [ "$(uname -s)" = Darwin ]; then
-  for name in "${secret_names[@]}"; do
-    denied+="\"**/$name\"=\"deny\","
-  done
-  start_codex "\":workspace_roots\"={${denied%,}}" "$@"
-fi
-
-name_tests=()
-for name in "${secret_names[@]}"; do
-  name_tests+=(-o -name "$name")
-done
-
-# The launch directory comes first, so its files are the last to be dropped at `max_denied`.
+# Parse target working dir and --add-dir before branching by OS so macOS also handles read-only launch directories.
 search_roots=("$PWD")
 work_dir="$PWD"
 previous=""
@@ -70,13 +60,29 @@ for arg in "$@"; do
   case "$arg" in --cd=*) work_dir="${arg#*=}" ;; --add-dir=*) search_roots+=("${arg#*=}") ;; esac
   previous="$arg"
 done
-search_roots+=("$work_dir" "$HOME")
 # Codex cannot start with a writable workspace in a folder the user cannot write to, such as `/`.
+denied=""
 if [ ! -w "$work_dir" ]; then
   base_profile=":read-only"
   denied='"/tmp"="write",'
 fi
 
+if [ "$(uname -s)" = Darwin ]; then
+  wc_denied=""
+  for name in "${secret_names[@]}"; do
+    wc_denied+="\"**/$name\"=\"deny\","
+  done
+  start_codex "${denied}\":workspace_roots\"={${wc_denied%,}}" "$@"
+fi
+
+name_tests=()
+for name in "${secret_names[@]}"; do
+  name_tests+=(-o -name "$name")
+done
+# The launch directory comes first, so its files are the last to be dropped at `max_denied`.
+search_roots+=("$work_dir" "$HOME")
+
+# Linux-only path (macOS already exec'd above); Bash 4+ associative array keeps dedup O(1).
 declare -A seen=()
 denied_count=0
 not_denied=()

@@ -1,8 +1,3 @@
----
-paths:
-  - "**/*.{html,css,scss,tsx,jsx,vue,svelte,astro}"
----
-
 # Web platform
 
 Native HTML and CSS before JavaScript that imitates them. Where the repo's browser targets lack a feature, use the repo's existing way.

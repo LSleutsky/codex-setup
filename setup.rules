@@ -17,9 +17,11 @@ prefix_rule(
 prefix_rule(pattern = ["npm", ["install", "i", "uninstall", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["pnpm", ["add", "install", "remove", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["yarn", ["add", "install", "remove", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
+prefix_rule(pattern = ["bun", ["add", "install", "i", "remove", "rm", "update", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["vp", ["install", "i", "add", "remove", "rm", "un", "uninstall", "update", "up", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["pip", "install"], decision = "prompt", justification = "Changes dependencies.")
-prefix_rule(pattern = ["uv", "add"], decision = "prompt", justification = "Changes dependencies.")
+prefix_rule(pattern = ["uv", ["add", "remove", "sync", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
+prefix_rule(pattern = ["poetry", ["add", "remove", "install", "update", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["cargo", ["add", "remove", "install", "update", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["go", "get"], decision = "prompt", justification = "Changes dependencies.")
 
