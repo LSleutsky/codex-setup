@@ -196,10 +196,14 @@ event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
 check "turn 1 catches cast in tracked file" "$?" "2"
 event Stop '{"stop_hook_active":true}' | "$hooks/stop-check.sh" 2>/dev/null
 check "turn 1 ends cleanly" "$?" "0"
+git -C "$repo" config diff.mnemonicPrefix true
+git -C "$repo" config diff.noprefix true
 event UserPromptSubmit '{"prompt":"turn 2"}' | "$hooks/turn-start.sh"
 printf '// Fixed header height\nexport const label = "\303\227";\n' >>"$repo/src/tracked.ts"
 event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
 check "turn 2 ignores prior cast and valid UI copy/comment" "$?" "0"
+git -C "$repo" config --unset diff.mnemonicPrefix
+git -C "$repo" config --unset diff.noprefix
 event UserPromptSubmit '{"prompt":"turn 3"}' | "$hooks/turn-start.sh"
 printf '// AI dash \342\200\224 slop\n' >>"$repo/src/tracked.ts"
 event Stop '{"stop_hook_active":false}' | "$hooks/stop-check.sh" 2>/dev/null
