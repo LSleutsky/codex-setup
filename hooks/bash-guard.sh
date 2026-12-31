@@ -4,7 +4,7 @@
 #   - Any use of a real env file or a credential file (npmrc, netrc, envrc, git and gh credentials, pypirc, pgpass, my.cnf, docker and kube configs, ~/.ssh, ~/.aws, pem/key/p12/pfx/jks/keystore files, SSH keys, service-account JSON), and shell writes to lockfiles, migrations, .git internals and Codex config files (config.toml, hooks.json, rules/).
 #   - Git commands that stage, stash, commit, or push, including the ones that commit under another name (merge, pull, revert, cherry-pick, am) and ones behind global options or a wrapper (`git -C . commit`, `bash -c "git push"`), plus wrapped `gh pr merge`, which the command rules do not match.
 #   - Privilege escalation (`sudo`, `pkexec`, `su`, `doas`, `run0`, `passwd`, `chsh`) and AUR helpers (`paru`, `yay`).
-#   - Destructive commands a command rule cannot match by prefix (`find ... -delete`, `git checkout <ref> -- <path>`); their prefix forms prompt.
+#   - Commands requiring approval in Claude, including wrapped and chained forms.
 #   - Shell writes during review.
 #
 # Exit 2 blocks and shows stderr to Codex.
@@ -34,14 +34,15 @@ if printf '%s' "$command" | grep -Eq "$path_start"'(\.(npmrc|netrc|envrc(\.[^[:s
   block "credential files hold tokens and stay out of the session. Ask the user."
 fi
 
-if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|--?[[:alnum:]-]+(=[^[:space:]]+)?))*[[:space:]]+(add|stage|rm|mv|commit|commit-tree|push|stash|merge|pull|revert|cherry-pick|am|update-index)($|[^[:alnum:]_-])'; then
+git_command='(^|[^[:alnum:]_.-])git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|--?[[:alnum:]-]+(=[^[:space:]]+)?))*[[:space:]]+'
+if printf '%s' "$command" | grep -Eq "$git_command"'(add|stage|rm|mv|commit|commit-tree|push|stash|merge|pull|revert|cherry-pick|am|update-index)($|[^[:alnum:]_-])'; then
   block "staging, stashing, committing, merging, pulling, and pushing are the user's. Use a read-only command."
 fi
 if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge($|[^[:alnum:]_-])'; then
   block "merging pull requests is the user's."
 fi
 
-if printf '%s' "$command" | grep -Eq '(^|[[:space:];|&(`"'"'"'/])(sudo|pkexec|su|doas|run0|passwd|chsh|paru|yay)($|[[:space:];|&)`"'"'"'])'; then
+if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_./-]|/)(sudo|sudoedit|pkexec|su|doas|run0|passwd|chsh|paru|yay)($|[^[:alnum:]_.-])'; then
   block "commands that raise privileges or manage system packages are the user's. Name the command and stop."
 fi
 
@@ -55,11 +56,15 @@ if printf '%s' "$command" | grep -Eq "$protected" &&
   block "lockfiles, migrations, .git internals and Codex config files change only through their own tool or by the user. Say what must change and stop."
 fi
 
-if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])find[[:space:]].*[[:space:]]-delete($|[[:space:]])'; then
-  block "find -delete removes files without asking the user."
+if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_./-])(npm[[:space:]]+(install|i|uninstall|publish)|(pnpm|yarn)[[:space:]]+(add|install|remove|publish)|bun[[:space:]]+(add|install|i|remove|rm|update|publish)|vp[[:space:]]+(install|i|add|remove|rm|un|uninstall|update|up|publish)|pip[0-9.]*[[:space:]]+install|uv[[:space:]]+(add|remove|sync|publish)|poetry[[:space:]]+(add|remove|install|update|publish)|cargo[[:space:]]+(add|remove|install|update|publish)|go[[:space:]]+get)($|[^[:alnum:]_-])'; then
+  block "Dependency changes and publishing require approval. Run them outside review."
 fi
-if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]+)*[[:space:]]+checkout[[:space:]]+[^-][^[:space:]]*[[:space:]]+--([[:space:]]|$)'; then
-  block "git checkout <ref> -- <path> discards changes without asking the user."
+if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])rm([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[[:alnum:]]*[rR][[:alnum:]]*|--recursive)($|[^[:alnum:]_-])' ||
+  printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])find[[:space:]].*[[:space:]]-delete($|[^[:alnum:]_-])'; then
+  block "Deletion requires approval. Run it outside review."
+fi
+if printf '%s' "$command" | grep -Eq "$git_command"'(reset|clean|restore|rebase|branch[[:space:]]+-D|tag[[:space:]]+-d|checkout[[:space:]]+([^-][^[:space:]]*[[:space:]]+)?(--|\.))($|[^[:alnum:]_./-])'; then
+  block "Discarding or rewriting work requires approval. Run it outside review."
 fi
 
 # Quoted text is a search pattern or a format, not a write.

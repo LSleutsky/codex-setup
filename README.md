@@ -59,6 +59,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
   - `node_modules` and certificate files without a private key are not denied.
   - Codex accepts about 1000 denied files, and cannot deny one whose path has `*`, `?` or `[` next to an unreadable folder. The launcher prints a line when it leaves a file out.
   - Codex started without the launcher, such as by an editor extension, has only the fixed paths in `config.toml` and the Bash guard.
+- Claude asks for approval for dependency changes, publishing, recursive deletion and destructive Git operations. Codex hooks cannot request that approval. The trusted Bash guard blocks these commands during review, including wrapped and chained forms it recognizes. A chat reply cannot override the guard.
 - `rules/setup.rules`:
   - `forbidden`: `git add`, `stage`, `rm`, `mv`, `stash`, `commit`, `push`, and `gh pr merge`.
   - `prompt`: dependency installs and publishes (`npm`, `pnpm`, `yarn`, `bun`, `vp`, `pip`, `uv`, `poetry`, `cargo`, `go`), `rm -r`, `git reset`, `clean`, `restore`, `rebase`, `git checkout --` and `.`, `git branch -D`, and `git tag -d`.

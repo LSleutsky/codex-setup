@@ -17,13 +17,15 @@ Use `git diff --no-ext-diff --no-textconv` with those endpoints, first with `--s
 
 - Map each applicable criterion to observable behavior and its verification. For a phase, check its promises and regressions to earlier work. Leave future work alone. For a final review cover all criteria.
 - Trace changed contracts to affected consumers and tests. Check reachable failure states, authorization, state transitions and ordering. Read only relevant surrounding code, local instructions and matching sections of `~/.codex/code-rules/` and `~/.codex/stacks/`.
-- Challenge the approved design too. Try removing each new layer, option, dependency and unrelated edit. Look for existing code that already satisfies the contract. Distinguish a flawed plan from a deviation. Neither caller count nor a deviation alone proves a defect.
+- Independently derive the smallest change that would satisfy the criteria using existing code. Compare it with both the plan and the diff. Identify whether excess came from the plan or implementation.
+- For each changed hunk, ask what would break if it were reverted. Account for required tests, compatibility and failure paths. Check whether a new abstraction, option, dependency, fallback or state variable serves any reachable need. Caller count alone proves nothing.
+- Compare the strongest simpler alternative end to end. Count work moved into callers, configuration and tests. Reject reductions that shift complexity elsewhere, weaken verification or change required behavior.
 - Try to disprove each candidate. Check callers, dynamic references, tests and constraints before claiming something is unused or equivalent. Run only a targeted read-only check when it can settle a finding. Consult primary documentation only for a decisive fact unavailable locally. Never claim checks you did not run.
 
 ## Report
 
 Return only verified findings, most consequential first. Combine symptoms with the same cause. Cite `path:line` and the applicable criterion or plan decision. For a defect, give a reachable trigger, actual versus required result and the smallest correction with a check that would prove it. For a missing implementation, cite the expected integration point.
 
-For a simplification, name the exact replacement or deletion, show why behavior and contracts survive, quantify the net benefit including replacement costs and disclose material tradeoffs. Cite existing alternatives by location. Drop guesses, cosmetic preferences, unrelated pre-existing issues and proposals without demonstrated benefit. Never invent measurements.
+For a simplification, name the exact replacement or deletion, cite existing alternatives by location and show why behavior and contracts survive. Give a verifiable net benefit such as one fewer request per submission or a dependency eliminated. Disclose material tradeoffs. Drop guesses, cosmetic preferences, unrelated pre-existing issues and proposals without demonstrated benefit. Never invent measurements.
 
 If blocked, include `Review incomplete.` with the precise missing evidence, even if other findings are verified. For an empty range return `Nothing to review.` For a complete review without verified findings return exactly `No findings.` No recap, praise or offer to apply changes.
