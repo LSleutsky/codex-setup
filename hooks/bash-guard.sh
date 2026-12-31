@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# PreToolUse hook (Bash). Covers what the permissions profile, the command rules and write-guard.sh cannot see inside a shell command:
+# PreToolUse hook (Bash). Covers what the permissions profile and command rules cannot see inside a shell command:
 #
 #   - Any use of a real env file or a credential file (npmrc, netrc, envrc, git and gh credentials, pypirc, pgpass, my.cnf, docker and kube configs, ~/.ssh, ~/.aws, pem/key/p12/pfx/jks/keystore files, SSH keys, service-account JSON), and shell writes to lockfiles, migrations, .git internals and Codex config files (config.toml, hooks.json, rules/).
 #   - Git commands that stage, stash, commit, or push, including the ones that commit under another name (merge, pull, revert, cherry-pick, am) and ones behind global options or a wrapper (`git -C . commit`, `bash -c "git push"`), plus wrapped `gh pr merge`, which the command rules do not match.
 #   - Privilege escalation (`sudo`, `pkexec`, `su`, `doas`, `run0`, `passwd`, `chsh`) and AUR helpers (`paru`, `yay`).
 #   - Destructive commands a command rule cannot match by prefix (`find ... -delete`, `git checkout <ref> -- <path>`); their prefix forms prompt.
-#   - Shell writes by the agents whose instructions say they never edit anything.
+#   - Shell writes during review.
 #
 # Exit 2 blocks and shows stderr to Codex.
 set -u
@@ -18,15 +18,7 @@ block() {
 command -v jq >/dev/null 2>&1 || block "jq is missing, so the shell guard cannot check this command. Install jq."
 input=$(cat)
 jq -e . >/dev/null 2>&1 <<<"$input" || block "the hook input is not valid JSON."
-command=""
-agent_type=""
-{
-  IFS= read -r -d '' command || true
-  IFS= read -r -d '' agent_type || true
-} < <(jq -j '[
-  (.tool_input.command // ""),
-  (.agent_type // "")
-] | map(tostring + "\u0000") | add' <<<"$input" 2>/dev/null || true)
+command=$(jq -r '.tool_input.command // ""' <<<"$input")
 [ -n "$command" ] || exit 0
 
 # An env or credential file path anywhere in the command blocks, including inside quotes, after `--flag=`, and in inline code.
@@ -43,7 +35,7 @@ if printf '%s' "$command" | grep -Eq "$path_start"'(\.(npmrc|netrc|envrc(\.[^[:s
 fi
 
 if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|--?[[:alnum:]-]+(=[^[:space:]]+)?))*[[:space:]]+(add|stage|rm|mv|commit|commit-tree|push|stash|merge|pull|revert|cherry-pick|am|update-index)($|[^[:alnum:]_-])'; then
-  block "staging, stashing, committing, merging, pulling, and pushing are the user's. Reply with the commit message and stop."
+  block "staging, stashing, committing, merging, pulling, and pushing are the user's. Use a read-only command."
 fi
 if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge($|[^[:alnum:]_-])'; then
   block "merging pull requests is the user's."
@@ -64,19 +56,15 @@ if printf '%s' "$command" | grep -Eq "$protected" &&
 fi
 
 if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])find[[:space:]].*[[:space:]]-delete($|[[:space:]])'; then
-  block "find -delete removes files without asking the user. List the matches with find, then delete them with rm -r, which asks first."
+  block "find -delete removes files without asking the user."
 fi
 if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]+)*[[:space:]]+checkout[[:space:]]+[^-][^[:space:]]*[[:space:]]+--([[:space:]]|$)'; then
-  block "git checkout <ref> -- <path> discards changes without asking the user. Use git restore --source <ref> <path>, which asks first."
+  block "git checkout <ref> -- <path> discards changes without asking the user."
 fi
 
-case "$agent_type" in
-  architect | explorer | pr-writer | researcher | reviewer)
-    # Quoted text is a search pattern or a format, not a write.
-    if printf '%s' "$command" | sed -E "s#'[^']*'##g; s#\"[^\"]*\"##g; s#>[[:space:]]*/dev/null##g" | grep -Eq "$writes"; then
-      block "the $agent_type agent reads and reports; it never changes files. Run a read-only command instead."
-    fi
-    ;;
-esac
+# Quoted text is a search pattern or a format, not a write.
+if printf '%s' "$command" | sed -E "s#'[^']*'##g; s#\"[^\"]*\"##g; s#>[[:space:]]*/dev/null##g" | grep -Eq "$writes"; then
+  block "review is read-only."
+fi
 
 exit 0

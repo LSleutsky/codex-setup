@@ -3,13 +3,13 @@
 #
 # Owned by this repo, replaced every run:
 #   1. AGENTS.md, hooks/, code-rules/, stacks/, bin/codex, rules/setup.rules, and this repo's entries in hooks.json
-#   2. ~/.agents/skills/<name> and agents/<name>.toml for every name in this repo
+#   2. ~/.agents/skills/review
 #   3. In config.toml: approval_policy, default_permissions, [history], [permissions.setup],
 #      [permissions.setup.workspace_roots], [permissions.setup.filesystem] and [permissions.setup.filesystem.":workspace_roots"]. sandbox_mode and
 #      [sandbox_workspace_write] are removed, since Codex does not combine them with default_permissions.
 #
 # Machine-local, never touched:
-#   1. context/, worklogs/ and docs/ (written by $map, $note, $log, $design-doc)
+#   1. context/, worklogs/ and docs/
 #   2. Any skill or agent not from this repo, and rules/default.rules, where Codex saves approvals
 #   3. Hooks in hooks.json that other tools added
 #   4. Auth, sessions, and every other config.toml key
@@ -44,7 +44,7 @@ resolve_link() {
   printf '%s/%s\n' "$(cd -P "$(dirname "$p")" && pwd)" "$(basename "$p")"
 }
 
-mkdir -p "$target/context" "$target/worklogs" "$target/docs" "$target/rules" "$target/agents" "$target/hooks" "$skills_dir" "$backups"
+mkdir -p "$target/rules" "$target/hooks" "$skills_dir" "$backups"
 
 # config.toml is merged and checked by Codex before anything is replaced, so a merge Codex rejects stops the run with the setup untouched.
 # Root keys must precede every table, so the result is: this repo's root keys, the existing root keys, the existing tables, this repo's tables.
@@ -90,8 +90,15 @@ fi
 # Hooks that other tools added to hooks.json are kept, after this repo's.
 existing_hooks="{}"
 [ -s "$target/hooks.json" ] && existing_hooks=$(cat "$target/hooks.json")
-merged_hooks=$(jq --argjson existing "$existing_hooks" '
-  ($existing.hooks // {} | map_values(map(.hooks |= map(select((.command // "") | startswith("~/.codex/hooks/") | not))) | map(select(.hooks | length > 0)))) as $others
+owned_hooks='~/.codex/hooks/bash-guard.sh'
+if [ -f "$manifest" ]; then
+  owned_hooks=$(sed -n 's|^hooks/|~/.codex/hooks/|p' "$manifest")
+fi
+merged_hooks=$(jq --argjson existing "$existing_hooks" --arg owned "$owned_hooks" '
+  ($owned | split("\n")) as $commands
+  | ($existing.hooks // {} | map_values(map(.hooks |= map(select(
+      ((.command // "") | split(" ")[0]) as $cmd | $commands | index($cmd) == null
+    ))) | map(select(.hooks | length > 0)))) as $others
   | reduce ($others | to_entries[]) as $event (.; .hooks[$event.key] += $event.value)' "$repo_dir/hooks.json") ||
   { echo "$target/hooks.json could not be merged. Fix or remove it and rerun; nothing was changed." >&2; exit 1; }
 
@@ -120,8 +127,6 @@ fi
 
 rm -rf "$target/code-rules" "$target/stacks"
 mkdir -p "$target/hooks" "$target/code-rules" "$target/stacks"
-cp "$repo_dir"/hooks/*.sh "$target/hooks/"
-chmod +x "$target"/hooks/*.sh
 cp "$repo_dir"/code-rules/*.md "$target/code-rules/"
 cp "$repo_dir"/stacks/*.md "$target/stacks/"
 cp "$repo_dir/setup.rules" "$target/rules/setup.rules"
@@ -138,22 +143,14 @@ cp "$repo_dir/AGENTS.md" "$target/AGENTS.md"
 
 : >"$manifest.tmp"
 for hook_file in "$repo_dir"/hooks/*.sh; do
+  install -m 755 "$hook_file" "$target/hooks/"
   echo "hooks/$(basename "$hook_file")" >>"$manifest.tmp"
 done
-for skill_dir in "$repo_dir"/skills/*/; do
-  skill_dir="${skill_dir%/}"
-  skill_name=$(basename "$skill_dir")
-  rm -rf "${skills_dir:?}/$skill_name"
-  mkdir -p "$skills_dir/$skill_name/agents"
-  cp "$skill_dir/SKILL.md" "$skills_dir/$skill_name/SKILL.md"
-  cp "$skill_dir/agents/openai.yaml" "$skills_dir/$skill_name/agents/openai.yaml"
-  echo "skills/$skill_name" >>"$manifest.tmp"
-done
-for agent_file in "$repo_dir"/agents/*.toml; do
-  agent_name=$(basename "$agent_file")
-  cp "$agent_file" "$target/agents/$agent_name"
-  echo "agents/$agent_name" >>"$manifest.tmp"
-done
+rm -rf "${skills_dir:?}/review"
+mkdir -p "$skills_dir/review/agents"
+cp "$repo_dir/skills/review/SKILL.md" "$skills_dir/review/"
+cp "$repo_dir/skills/review/agents/openai.yaml" "$skills_dir/review/agents/"
+echo "skills/review" >>"$manifest.tmp"
 mv "$manifest.tmp" "$manifest"
 
 printf '%s\n' "$merged_config" >"$target/config.toml.tmp"
@@ -161,7 +158,7 @@ chmod 600 "$target/config.toml.tmp"
 mv "$target/config.toml.tmp" "$target/config.toml"
 
 echo "installed into $target and $skills_dir (backup: $backup)"
-echo "next: start codex, run /hooks, and trust the hooks; Codex runs a hook only after its exact definition is trusted"
+echo "next: start codex, run /hooks, and trust the Bash guard"
 
 if [ "$(CODEX_SETUP_PROBE=1 codex --version 2>/dev/null)" != codex-setup-launcher ]; then
   echo "ACTION NEEDED: this terminal starts codex without the secret file rules. Add this as the last line of your shell startup file (~/.zshrc or ~/.bashrc), open a new terminal, and rerun:" >&2

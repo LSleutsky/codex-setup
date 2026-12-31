@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the ref this repo's work is compared against: origin's default branch as `origin/<name>`, else the first local main, master, develop that exists, else main.
-# Used by the review, pr, continue and design-doc skills so repos based on develop or master work unchanged.
+# Used by the review skill so repos based on develop or master work unchanged.
 set -u
 
 base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)

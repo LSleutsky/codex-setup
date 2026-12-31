@@ -5,7 +5,7 @@
 prefix_rule(
     pattern = ["git", ["add", "stage", "rm", "mv", "stash", "commit", "push"]],
     decision = "forbidden",
-    justification = "Staging, stashing, committing, and pushing are the user's. Reply with the commit message and stop.",
+    justification = "Staging, stashing, committing, and pushing are the user's.",
 )
 prefix_rule(
     pattern = ["gh", "pr", "merge"],
