@@ -45,13 +45,12 @@ export CODEX_SETUP_TRIED="$$:$tried:$real_codex"
 # Back from a wrapper: the arguments already hold the rules.
 [ -z "$tried" ] || exec "$real_codex" "$@"
 
-base_profile=":workspace"
 start_codex() {
-  exec "$real_codex" -c 'default_permissions="setup"' -c "permissions.setup.extends=\"$base_profile\"" \
+  exec "$real_codex" -c 'default_permissions="setup"' -c 'permissions.setup.extends=":read-only"' -c 'approval_policy="never"' \
     -c "permissions.setup.filesystem={$1}" "${@:2}"
 }
 
-# Parse target working dir and --add-dir before branching by OS so macOS also handles read-only launch directories.
+# Include explicit workspace paths in the secret search.
 search_roots=("$PWD")
 work_dir="$PWD"
 previous=""
@@ -60,12 +59,7 @@ for arg in "$@"; do
   case "$arg" in --cd=*) work_dir="${arg#*=}" ;; --add-dir=*) search_roots+=("${arg#*=}") ;; esac
   previous="$arg"
 done
-# Codex cannot start with a writable workspace in a folder the user cannot write to, such as `/`.
 denied=""
-if [ ! -w "$work_dir" ]; then
-  base_profile=":read-only"
-  denied='"/tmp"="write",'
-fi
 
 if [ "$(uname -s)" = Darwin ]; then
   wc_denied=""

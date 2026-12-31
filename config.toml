@@ -1,12 +1,12 @@
-approval_policy = "on-request"
+approval_policy = "never"
 default_permissions = "setup"
 
 [history]
 persistence = "none"
 
 [permissions.setup]
-description = "Workspace writes, setup state writes, and no reads of env or credential files."
-extends = ":workspace"
+description = "Read-only review with credential file denials."
+extends = ":read-only"
 
 [permissions.setup.filesystem]
 "~/.ssh" = "deny"
@@ -20,6 +20,3 @@ extends = ":workspace"
 "~/.pypirc" = "deny"
 "~/.pgpass" = "deny"
 "~/.my.cnf" = "deny"
-"~/.codex/context" = "write"
-"~/.codex/worklogs" = "write"
-"~/.codex/docs" = "write"

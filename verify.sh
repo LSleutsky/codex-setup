@@ -57,7 +57,7 @@ check "reinstall leaves config.toml identical" "$(cmp -s "$scratch/config1.toml"
 check "config.toml mode is 600" "$(ls -l "$codex_home/config.toml" | cut -c1-10)" "-rw-------"
 check "config keeps model" "$(has "$codex_home/config.toml" 'model = "kept-model"')" "yes"
 check "config keeps [projects]" "$(has "$codex_home/config.toml" '[projects."/work/app"]')" "yes"
-check "config keeps workspace_roots" "$(has "$codex_home/config.toml" '"/work/shared" = true')" "yes"
+check "config removes legacy write grants" "$(has "$codex_home/config.toml" '"/work/shared" = true')" "no"
 check "config drops sandbox_mode" "$(has "$codex_home/config.toml" 'sandbox_mode')" "no"
 check "config drops [sandbox_workspace_write]" "$(has "$codex_home/config.toml" '[sandbox_workspace_write]')" "no"
 check "codex accepts config.toml" "$(CODEX_HOME="$codex_home" codex features list >/dev/null 2>&1 && echo ok)" "ok"
@@ -80,12 +80,14 @@ repo="$scratch/app"
 mkdir -p "$repo/src"
 git -C "$repo" init -q
 printf '{"dependencies":{"react":"19.0.0"}}\n' >"$repo/package.json"
-(cd "$repo" && CODEX_HOME="$codex_home" codex debug prompt-input hi >"$scratch/prompt.json" 2>/dev/null)
+(cd "$repo" && CODEX_HOME="$codex_home" codex debug prompt-input hi >"$scratch/prompt.json")
 check "codex renders the prompt" "$?" "0"
 jq -r '.. | strings' "$scratch/prompt.json" >"$scratch/prompt.txt"
 check "prompt holds AGENTS.md" "$(has "$scratch/prompt.txt" 'The deliverable is the smallest change')" "yes"
 check "prompt holds the read denials" "$(has "$scratch/prompt.txt" 'denies reading these paths')" "yes"
-check "prompt makes context writable" "$(has "$scratch/prompt.txt" "$codex_home/context")" "yes"
+check "review profile is read-only" "$(has "$codex_home/config.toml" 'extends = ":read-only"')" "yes"
+check "review cannot request escalation" "$(has "$codex_home/config.toml" 'approval_policy = "never"')" "yes"
+check "no setup write grants" "$(has "$codex_home/config.toml" '= "write"')" "no"
 # Manual-only skills stay out of the prompt's skill list by design; `$name` still invokes them.
 check "prompt lists a linked skill" "$(has "$scratch/prompt.txt" '/linked-skill/SKILL.md')" "yes"
 check "prompt leaves manual skills out" "$(has "$scratch/prompt.txt" "$HOME/.agents/skills/ac/SKILL.md")" "no"
@@ -286,6 +288,7 @@ echo text >"$repo/plain.txt"
 reads() {
   (cd "$1" && codex sandbox -- sh -c 'echo starts; cat "$1" >/dev/null 2>&1 && echo readable || echo denied' sh "$2" 2>/dev/null) | tr '\n' ' '
 }
+check "launcher: workspace writes denied" "$(cd "$repo" && codex sandbox -- sh -c 'echo starts; if touch review-write 2>/dev/null; then echo writable; else echo denied; fi' | tr '\n' ' ')" "starts denied "
 check "launcher: plain file" "$(reads "$repo" plain.txt)" "starts readable "
 check "launcher: private key in a pem" "$(reads "$repo" certs/both.pem)" "starts denied "
 check "launcher: folder with a space" "$(reads "$repo" 'a b/x.key')" "starts denied "
@@ -301,7 +304,7 @@ if [ "$(uname -s)" != Darwin ]; then
   for dir in "$HOME" / /tmp "$repo"; do
     check "launcher: another project's secret, from $dir" "$(reads "$dir" "$HOME/project/.env")" "starts denied "
   done
-  check "launcher: /tmp is writable from /" "$(cd / && codex sandbox -- sh -c 'f=$(TMPDIR=/tmp mktemp) && rm "$f" && echo yes' 2>/dev/null)" "yes"
+  check "launcher: /tmp is read-only from /" "$(cd / && codex sandbox -- sh -c 'echo starts; if f=$(TMPDIR=/tmp mktemp); then rm "$f"; else echo denied; fi' 2>/dev/null | tr '\n' ' ')" "starts denied "
   check "launcher: -C into a folder the user cannot write" "$(cd "$repo" && codex -C / sandbox -- echo starts 2>/dev/null)" "starts"
   check "launcher: public certificate" "$(reads "$repo" certs/public.pem)" "starts readable "
   check "launcher: ten folders deep" "$(reads "$repo" "$deep/.env")" "starts denied "

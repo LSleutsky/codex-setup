@@ -5,14 +5,14 @@
 #   1. AGENTS.md, hooks/, code-rules/, stacks/, bin/codex, rules/setup.rules, and this repo's entries in hooks.json
 #   2. ~/.agents/skills/<name> and agents/<name>.toml for every name in this repo
 #   3. In config.toml: approval_policy, default_permissions, [history], [permissions.setup],
-#      [permissions.setup.filesystem] and [permissions.setup.filesystem.":workspace_roots"]. sandbox_mode and
+#      [permissions.setup.workspace_roots], [permissions.setup.filesystem] and [permissions.setup.filesystem.":workspace_roots"]. sandbox_mode and
 #      [sandbox_workspace_write] are removed, since Codex does not combine them with default_permissions.
 #
 # Machine-local, never touched:
 #   1. context/, worklogs/ and docs/ (written by $map, $note, $log, $design-doc)
 #   2. Any skill or agent not from this repo, and rules/default.rules, where Codex saves approvals
 #   3. Hooks in hooks.json that other tools added
-#   4. Auth, sessions, and every other config.toml key, including [permissions.setup.workspace_roots]
+#   4. Auth, sessions, and every other config.toml key
 
 set -eu
 
@@ -49,7 +49,7 @@ mkdir -p "$target/context" "$target/worklogs" "$target/docs" "$target/rules" "$t
 # config.toml is merged and checked by Codex before anything is replaced, so a merge Codex rejects stops the run with the setup untouched.
 # Root keys must precede every table, so the result is: this repo's root keys, the existing root keys, the existing tables, this repo's tables.
 owned_root='^[[:space:]]*(approval_policy|default_permissions|sandbox_mode)[[:space:]]*='
-owned_tables='[history] [permissions.setup] [permissions.setup.filesystem] [permissions.setup.filesystem.":workspace_roots"] [sandbox_workspace_write]'
+owned_tables='[history] [permissions.setup] [permissions.setup.workspace_roots] [permissions.setup.filesystem] [permissions.setup.filesystem.":workspace_roots"] [sandbox_workspace_write]'
 existing_config=""
 [ -f "$target/config.toml" ] && existing_config=$(cat "$target/config.toml")
 repo_config=$(cat "$repo_dir/config.toml")
@@ -84,7 +84,7 @@ if ! check_output=$(CODEX_HOME="$check_home" codex features list 2>&1 >/dev/null
   exit 1
 fi
 if printf '%s\n' "$existing_config" | grep -Eq '^[[:space:]]*(sandbox_mode[[:space:]]*=|\[sandbox_workspace_write\])'; then
-  echo "removed sandbox_mode and [sandbox_workspace_write] from config.toml; add extra writable folders as \"<path>\" = true under [permissions.setup.workspace_roots]" >&2
+  echo "removed legacy workspace write settings from config.toml" >&2
 fi
 
 # Hooks that other tools added to hooks.json are kept, after this repo's.
