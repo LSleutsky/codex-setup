@@ -1,6 +1,23 @@
 # Codex setup
 
-The Codex port of the Claude Code setup: the same working agreement, rule files, framework rules, skills, agents, hooks, and permissions, installed globally.
+Global Codex setup for independent review of Claude Code changes.
+
+## Review a phase
+
+After Claude finishes its own review and stops, open a fresh Codex session in the same checkout. Paste the original documents or point to readable files. Leave out Claude's reasoning and findings.
+
+```text
+$review
+Acceptance criteria including approved amendments: docs/ticket.md
+Full approved plan: docs/plan.md
+Completed phase: 2
+```
+
+By default the phase is all outstanding changes against HEAD, including staged and untracked files. For a committed phase supply both the commit immediately before the phase and its final commit. For the whole branch replace the phase line with `Final review against origin/main` using the actual target branch. This includes outstanding changes.
+
+The skill reviews in one session without applying fixes. It reports verified issues or `No findings.` Resolve missing inputs for `Review incomplete.` and check the selected range for `Nothing to review.` Send accepted findings to Claude yourself. Start another review only when needed.
+
+The current installation still permits writes. The skill's review-only instruction is not a sandbox.
 
 ## Install on any machine
 
@@ -116,7 +133,7 @@ Writes to `~/.codex` and `~/.agents/skills`.
 | First session in a repo | `$map`, or `$map <facts Codex cannot see>` |
 | Learned something durable | `$note <fact>` |
 | Starting a ticket | `$ac ABC-123 ticket: <paste criteria>` |
-| Before a PR | `$review`, then `$pr` |
+| After Claude stops | `$review` with criteria, approved plan and scope |
 | A bug, no ticket | `$debug <symptom, trace, file>` |
 | Day ends mid-plan, or a phase is committed and context is past 50% | `$continue <path>`; next session `$ac <paste the document>` |
 | Mid-phase, over about 75%, and `$continue` is not practical | `/compact`; it ignores any text after it |

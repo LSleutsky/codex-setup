@@ -90,6 +90,9 @@ check "prompt makes context writable" "$(has "$scratch/prompt.txt" "$codex_home/
 check "prompt lists a linked skill" "$(has "$scratch/prompt.txt" '/linked-skill/SKILL.md')" "yes"
 check "prompt leaves manual skills out" "$(has "$scratch/prompt.txt" "$HOME/.agents/skills/ac/SKILL.md")" "no"
 
+check "review skill matches source" "$(cmp -s "$repo_dir/skills/review/SKILL.md" "$HOME/.agents/skills/review/SKILL.md" && echo yes)" "yes"
+check "review requires explicit invocation" "$(has "$scratch/prompt.txt" "$HOME/.agents/skills/review/SKILL.md")" "no"
+
 # 3. Command rules.
 rule() { codex execpolicy check --rules "$codex_home/rules/setup.rules" -- "$@" | jq -r '.decision // "none"'; }
 check "rule: git add" "$(rule git add .)" "forbidden"
