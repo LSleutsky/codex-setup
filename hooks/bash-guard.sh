@@ -56,15 +56,27 @@ if printf '%s' "$command" | grep -Eq "$protected" &&
   block "lockfiles, migrations, .git internals and Codex config files change only through their own tool or by the user. Say what must change and stop."
 fi
 
-if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_./-])(npm[[:space:]]+(install|i|uninstall|publish)|(pnpm|yarn)[[:space:]]+(add|install|remove|publish)|bun[[:space:]]+(add|install|i|remove|rm|update|publish)|vp[[:space:]]+(install|i|add|remove|rm|un|uninstall|update|up|publish)|pip[0-9.]*[[:space:]]+install|uv[[:space:]]+(add|remove|sync|publish)|poetry[[:space:]]+(add|remove|install|update|publish)|cargo[[:space:]]+(add|remove|install|update|publish)|go[[:space:]]+get)($|[^[:alnum:]_-])'; then
-  block "Dependency changes and publishing require approval. Run them outside review."
+# Native prompt rules cover literal prefixes in simple shell chains. Keep opaque scripts on the guarded path.
+dependencies='(npm[[:space:]]+(install|i|uninstall|publish)|(pnpm|yarn)[[:space:]]+(add|install|remove|publish)|bun[[:space:]]+(add|install|i|remove|rm|update|publish)|vp[[:space:]]+(install|i|add|remove|rm|un|uninstall|update|up|publish)|pip3?[[:space:]]+install|uv[[:space:]]+(add|remove|sync|publish)|poetry[[:space:]]+(add|remove|install|update|publish)|cargo[[:space:]]+(add|remove|install|update|publish)|go[[:space:]]+get)'
+destructive_git='(reset|clean|restore|rebase|branch[[:blank:]]+-D|tag[[:blank:]]+-d|checkout[[:blank:]]+(--|\.))'
+recursive_rm='rm[[:blank:]]+(-r|-rf|-fr|-R|-Rf|-fR|--recursive)'
+words='[[:alnum:]_./:@+-]+([[:blank:]]+[[:alnum:]_./:@+-]+)*'
+chain="^[[:blank:]]*$words([[:blank:]]*(&&|[|][|]|[;|])[[:blank:]]*$words)*[[:blank:]]*$"
+if [[ "$command" =~ $chain ]]; then
+  unchecked=""
+  while IFS= read -r part; do
+    if ! [[ "$part" =~ ^[[:blank:]]*($dependencies|git[[:blank:]]+$destructive_git|$recursive_rm)([[:blank:]]|$) ]]; then
+      unchecked+="$part;"
+    fi
+  done < <(printf '%s\n' "$command" | tr -s ';&|' '\n')
+  command="$unchecked"
 fi
-if printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])rm([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[[:alnum:]]*[rR][[:alnum:]]*|--recursive)($|[^[:alnum:]_-])' ||
-  printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])find[[:space:]].*[[:space:]]-delete($|[^[:alnum:]_-])'; then
-  block "Deletion requires approval. Run it outside review."
-fi
-if printf '%s' "$command" | grep -Eq "$git_command"'(reset|clean|restore|rebase|branch[[:space:]]+-D|tag[[:space:]]+-d|checkout[[:space:]]+([^-][^[:space:]]*[[:space:]]+)?(--|\.))($|[^[:alnum:]_./-])'; then
-  block "Discarding or rewriting work requires approval. Run it outside review."
+
+if printf '%s' "$command" | grep -Eq "(^|[^[:alnum:]_.-])($dependencies|pip[0-9.]+[[:space:]]+install)($|[^[:alnum:]_-])" ||
+  printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])rm([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[[:alnum:]]*[rR][[:alnum:]]*|--recursive)($|[^[:alnum:]_-])' ||
+  printf '%s' "$command" | grep -Eq '(^|[^[:alnum:]_.-])find[[:space:]].*[[:space:]]-delete($|[^[:alnum:]_-])' ||
+  printf '%s' "$command" | grep -Eq "$git_command"'(reset|clean|restore|rebase|branch[[:space:]]+-D|tag[[:space:]]+-d|checkout[[:space:]]+([^-][^[:space:]]*[[:space:]]+)?(--|\.))($|[^[:alnum:]_./-])'; then
+  block "No verified approval prompt for this form. Present the exact command to the user."
 fi
 
 # Quoted text is a search pattern or a format, not a write.

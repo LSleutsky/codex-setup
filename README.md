@@ -37,7 +37,7 @@ On Omarchy, rerun the installer if Omarchy relinks `~/.codex/AGENTS.md` to share
 Writes to `~/.codex` and `~/.agents/skills`.
 
 - Replaces `AGENTS.md`, `code-rules/`, `stacks/`, `bin/codex`, `rules/setup.rules`, its own entries in `hooks.json`, and the shell scripts and review skill in this repo. A hook, skill, or agent deleted here is deleted there on the next run; hook scripts other tools placed in `~/.codex/hooks/` are kept.
-- In `config.toml`, replaces `approval_policy`, `default_permissions`, `[history]`, `[permissions.setup]`, `[permissions.setup.filesystem]`, and `[permissions.setup.filesystem.":workspace_roots"]`. It removes `sandbox_mode`, `[sandbox_workspace_write]` and legacy `[permissions.setup.workspace_roots]` grants. Codex checks the merged file before anything is written; a file it rejects stops the run with nothing changed.
+- In `config.toml`, replaces `approval_policy`, `approvals_reviewer`, `default_permissions`, `[history]`, `[permissions.setup]`, `[permissions.setup.filesystem]`, and `[permissions.setup.filesystem.":workspace_roots"]`. It removes `sandbox_mode`, `[sandbox_workspace_write]` and legacy `[permissions.setup.workspace_roots]` grants. Codex checks the merged file before anything is written; a file it rejects stops the run with nothing changed.
 - Links `~/.local/bin/codex` to the launcher when nothing is there. If your terminal would still start codex without the launcher, it prints the `PATH` line to add and exits 1.
 - Never touches hooks other tools added, `context/`, `worklogs/`, `docs/`, other skills and agents, `rules/default.rules` (where Codex saves "always allow" approvals), auth, sessions, or any other `config.toml` key.
 - Backs up what it replaces to `~/.codex-setup-backups/`, keeping the last 5.
@@ -51,15 +51,15 @@ Writes to `~/.codex` and `~/.agents/skills`.
 
 ## Permissions
 
-- `approval_policy = "never"` with the `setup` permissions profile.
-  - The sandbox denies workspace and setup state writes. Commands cannot request escalation.
+- The `setup` profile is read-only. Granular approvals enable command rule prompts only. `approvals_reviewer = "user"` routes those prompts to you.
+  - Review the entire command before approving. An approved command can run outside the sandbox. Ordinary inspection commands have no sandbox bypass.
   - Reads of env files, keys, and credential files are denied. Example env files stay readable.
 - `bin/codex` is a launcher that runs in front of the real codex. Codex's own wildcard rules stop it from starting when any folder in the workspace is unreadable, so on Linux the launcher finds the secret files under the launch and home directories and denies each by exact path. macOS keeps the wildcards, which need no search there.
   - A secret file created after launch is not in the list until Codex restarts. The Bash guard still checks shell commands that name one.
   - `node_modules` and certificate files without a private key are not denied.
   - Codex accepts about 1000 denied files, and cannot deny one whose path has `*`, `?` or `[` next to an unreadable folder. The launcher prints a line when it leaves a file out.
   - Codex started without the launcher, such as by an editor extension, has only the fixed paths in `config.toml` and the Bash guard.
-- Claude asks for approval for dependency changes, publishing, recursive deletion and destructive Git operations. Codex hooks cannot request that approval. The trusted Bash guard blocks these commands during review, including wrapped and chained forms it recognizes. A chat reply cannot override the guard.
+- Native rules check direct prefixes and simple command chains. The Bash guard stops recognized restricted commands when it cannot establish a matching prompt. This includes `find <path> -delete`, `git checkout <ref> -- <path>`, Git global options before destructive subcommands, quoted wrappers and complex scripts. Claude can ask for those forms. Codex hooks cannot.
 - `rules/setup.rules`:
-  - `forbidden`: `git add`, `stage`, `rm`, `mv`, `stash`, `commit`, `push`, and `gh pr merge`.
+  - `forbidden`: staging, stashing, committing, pushing, merging, pulling, reverting, cherry-picking, direct index updates, privilege changes and AUR helpers.
   - `prompt`: dependency installs and publishes (`npm`, `pnpm`, `yarn`, `bun`, `vp`, `pip`, `uv`, `poetry`, `cargo`, `go`), `rm -r`, `git reset`, `clean`, `restore`, `rebase`, `git checkout --` and `.`, `git branch -D`, and `git tag -d`.

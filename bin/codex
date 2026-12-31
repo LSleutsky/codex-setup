@@ -46,7 +46,8 @@ export CODEX_SETUP_TRIED="$$:$tried:$real_codex"
 [ -z "$tried" ] || exec "$real_codex" "$@"
 
 start_codex() {
-  exec "$real_codex" -c 'default_permissions="setup"' -c 'permissions.setup.extends=":read-only"' -c 'approval_policy="never"' \
+  exec "$real_codex" -c 'default_permissions="setup"' -c 'permissions.setup.extends=":read-only"' -c 'approvals_reviewer="user"' \
+    -c 'approval_policy={granular={rules=true,sandbox_approval=false,request_permissions=false,mcp_elicitations=false,skill_approval=false}}' \
     -c "permissions.setup.filesystem={$1}" "${@:2}"
 }
 

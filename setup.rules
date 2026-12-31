@@ -3,7 +3,7 @@
 
 # Staging, stashing, committing, and pushing are the user's.
 prefix_rule(
-    pattern = ["git", ["add", "stage", "rm", "mv", "stash", "commit", "push"]],
+    pattern = ["git", ["add", "stage", "rm", "mv", "stash", "commit", "commit-tree", "push", "merge", "pull", "revert", "cherry-pick", "am", "update-index"]],
     decision = "forbidden",
     justification = "Staging, stashing, committing, and pushing are the user's.",
 )
@@ -13,13 +13,15 @@ prefix_rule(
     justification = "Merging is the user's.",
 )
 
+prefix_rule(pattern = [["sudo", "sudoedit", "pkexec", "su", "doas", "run0", "passwd", "chsh", "paru", "yay"]], decision = "forbidden", justification = "Privilege changes are the user's.")
+
 # Dependency changes and publishing ask first.
 prefix_rule(pattern = ["npm", ["install", "i", "uninstall", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["pnpm", ["add", "install", "remove", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["yarn", ["add", "install", "remove", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["bun", ["add", "install", "i", "remove", "rm", "update", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["vp", ["install", "i", "add", "remove", "rm", "un", "uninstall", "update", "up", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
-prefix_rule(pattern = ["pip", "install"], decision = "prompt", justification = "Changes dependencies.")
+prefix_rule(pattern = [["pip", "pip3"], "install"], decision = "prompt", justification = "Changes dependencies.")
 prefix_rule(pattern = ["uv", ["add", "remove", "sync", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["poetry", ["add", "remove", "install", "update", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")
 prefix_rule(pattern = ["cargo", ["add", "remove", "install", "update", "publish"]], decision = "prompt", justification = "Changes dependencies or publishes.")

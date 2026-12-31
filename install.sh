@@ -4,7 +4,7 @@
 # Owned by this repo, replaced every run:
 #   1. AGENTS.md, hooks/, code-rules/, stacks/, bin/codex, rules/setup.rules, and this repo's entries in hooks.json
 #   2. ~/.agents/skills/review
-#   3. In config.toml: approval_policy, default_permissions, [history], [permissions.setup],
+#   3. In config.toml: approval_policy, approvals_reviewer, default_permissions, [history], [permissions.setup],
 #      [permissions.setup.workspace_roots], [permissions.setup.filesystem] and [permissions.setup.filesystem.":workspace_roots"]. sandbox_mode and
 #      [sandbox_workspace_write] are removed, since Codex does not combine them with default_permissions.
 #
@@ -48,8 +48,8 @@ mkdir -p "$target/rules" "$target/hooks" "$skills_dir" "$backups"
 
 # config.toml is merged and checked by Codex before anything is replaced, so a merge Codex rejects stops the run with the setup untouched.
 # Root keys must precede every table, so the result is: this repo's root keys, the existing root keys, the existing tables, this repo's tables.
-owned_root='^[[:space:]]*(approval_policy|default_permissions|sandbox_mode)[[:space:]]*='
-owned_tables='[history] [permissions.setup] [permissions.setup.workspace_roots] [permissions.setup.filesystem] [permissions.setup.filesystem.":workspace_roots"] [sandbox_workspace_write]'
+owned_root='^[[:space:]]*(approval_policy|approvals_reviewer|default_permissions|sandbox_mode)[[:space:]]*='
+owned_tables='[approval_policy] [approval_policy.granular] [history] [permissions.setup] [permissions.setup.workspace_roots] [permissions.setup.filesystem] [permissions.setup.filesystem.":workspace_roots"] [sandbox_workspace_write]'
 existing_config=""
 [ -f "$target/config.toml" ] && existing_config=$(cat "$target/config.toml")
 repo_config=$(cat "$repo_dir/config.toml")
