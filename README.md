@@ -1,6 +1,6 @@
 # Codex setup
 
-Independent, read-only review of a completed phase or final branch on macOS and Linux. Codex checks the diff against the original criteria and approved plan. You decide which findings to send back to [Claude Code](https://github.com/LSleutsky/claude-setup).
+Independent, read-only review of a completed phase or final branch. Codex checks the diff against the original criteria and approved plan. You decide which findings to send back to [Claude Code](https://github.com/LSleutsky/claude-setup).
 
 ## Review a change
 
